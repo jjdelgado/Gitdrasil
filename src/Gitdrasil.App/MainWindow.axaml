@@ -1,0 +1,216 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Gitdrasil.App"
+        x:Class="Gitdrasil.App.MainWindow" x:DataType="vm:MainViewModel"
+        Title="Gitdrasil" Icon="/Assets/gitdrasil.ico" Width="1100" Height="780" MinWidth="900" MinHeight="420"
+        Background="{DynamicResource Bg}">
+  <Window.Styles>
+    <Style Selector="Button.flat">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4" />
+    </Style>
+    <Style Selector="Border.row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Border.row:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
+    <Style Selector="Border.row.selected"><Setter Property="Background" Value="{DynamicResource RowSelected}" /></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="TextBlock.failed"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+    <Style Selector="TextBlock.skipped"><Setter Property="Foreground" Value="{DynamicResource Warn}" /></Style>
+    <Style Selector="TextBlock.success"><Setter Property="Foreground" Value="{DynamicResource Good}" /></Style>
+    <Style Selector="TextBlock.current">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="{DynamicResource Good}" />
+    </Style>
+    <Style Selector="Border.branch:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
+  </Window.Styles>
+
+  <Window.Resources>
+    <DataTemplate x:Key="BranchTemplate" x:DataType="vm:BranchViewModel">
+      <Border Classes="branch" Background="Transparent" Padding="8,4" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
+              ToolTip.Tip="Double-click to check out">
+        <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" />
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- Folder, refresh, preferences -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="16,12,16,8">
+      <TextBox x:Name="FolderBox" Text="{Binding Folder}" KeyDown="OnFolderKeyDown" IsEnabled="{Binding IsIdle}"
+               PlaceholderText="Folder with your repositories" />
+      <Button Grid.Column="1" Margin="8,0,0,0" Content="Browse…" Click="OnBrowse" IsEnabled="{Binding IsIdle}" />
+      <Button Grid.Column="2" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="F5" />
+      <Button Grid.Column="3" Margin="8,0,0,0" Content="Light / Dark" Click="OnToggleTheme" />
+      <Button Grid.Column="4" Margin="8,0,0,0" Content="Preferences">
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedRight">
+            <ScrollViewer MaxHeight="600"><StackPanel Width="330" Spacing="6" Margin="4,4,16,4">
+              <TextBlock Text="Theme" />
+              <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" HorizontalAlignment="Stretch" />
+              <TextBlock Text="Double-click on a repository opens" Margin="0,6,0,0" />
+              <ComboBox ItemsSource="{Binding OpenTargets}" SelectedItem="{Binding Console}" HorizontalAlignment="Stretch" />
+              <TextBlock Text="Main branch names, first match wins" Margin="0,6,0,0" />
+              <TextBox Text="{Binding MainBranches}" />
+              <TextBlock Text="Show pull requests to (empty = off)" Margin="0,6,0,0" />
+              <TextBox x:Name="PrTargetsBox" Text="{Binding PullRequestTargets, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown" />
+              <TextBlock Text="Git location" Margin="0,6,0,0" />
+              <TextBox x:Name="GitPathBox" Text="{Binding GitPath, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
+                       PlaceholderText="Detect automatically" />
+              <TextBlock Text="{Binding GitInfo}" Classes="muted" Classes.failed="{Binding IsGitMissing}" FontSize="12" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Browse…" Click="OnBrowseGit" />
+                <Button Content="Detect" Click="OnDetectGit" />
+              </StackPanel>
+              <TextBlock Text="Folder levels to search (applies on Refresh)" Margin="0,6,0,0" />
+              <NumericUpDown Value="{Binding ScanDepth}" Minimum="1" Maximum="6" FormatString="0" />
+              <TextBlock Text="Repositories processed at once" Margin="0,6,0,0" />
+              <NumericUpDown Value="{Binding Parallel}" Minimum="1" Maximum="16" FormatString="0" />
+            </StackPanel></ScrollViewer>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+    </Grid>
+
+    <!-- Search and actions -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,*,Auto" Margin="16,0,16,10">
+      <TextBox x:Name="NameBox" Text="{Binding NameFilter}" PlaceholderText="Search repository" />
+      <TextBox x:Name="BranchBox" Grid.Column="1" Margin="8,0,0,0" Text="{Binding BranchFilter}" PlaceholderText="Search current branch" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="16,0,0,0">
+        <Button x:Name="NewBranchButton" Content="New branch" Command="{Binding NewBranchCommand}"
+                ToolTip.Tip="Create a branch in the selected repositories" ToolTip.ShowOnDisabled="True" />
+        <Button x:Name="FetchButton" Content="{Binding FetchLabel}" Command="{Binding FetchCommand}" />
+        <Button x:Name="PullButton" Content="{Binding PullLabel}" Command="{Binding PullCommand}"
+                ToolTip.Tip="Fetch, then fast-forward the current branch" />
+        <Button x:Name="MainButton" Classes="accent" Content="{Binding MainLabel}" Command="{Binding UpdateMainCommand}"
+                ToolTip.Tip="Checkout, fetch and pull" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Status bar -->
+    <Border DockPanel.Dock="Bottom" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,6">
+      <DockPanel MinHeight="30">
+        <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
+        <Button DockPanel.Dock="Right" Content="Clear selection" Classes="flat" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding HasSelection}" />
+        <TextBlock DockPanel.Dock="Right" Text="{Binding SelectionText}" Classes="muted" VerticalAlignment="Center" Margin="12,0" />
+        <TextBlock DockPanel.Dock="Right" Text="{Binding PrText}" Classes="muted" VerticalAlignment="Center" Margin="12,0" />
+        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <Panel>
+      <TextBlock Text="{Binding EmptyText}" Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" />
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Groups}" Margin="16,0,16,16">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:GroupViewModel">
+              <StackPanel IsVisible="{Binding IsVisible}" Margin="0,0,0,14">
+                <CheckBox IsChecked="{Binding IsChecked}" Margin="12,0,0,2">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Count}" Classes="muted" />
+                  </StackPanel>
+                </CheckBox>
+                <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                  <ItemsControl ItemsSource="{Binding Repos}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:RepoViewModel">
+                        <StackPanel>
+                          <Border Classes="row" Classes.selected="{Binding IsSelected}"
+                                  DoubleTapped="OnRowDoubleTapped" PointerPressed="OnRowPressed">
+                            <Border.ContextMenu>
+                              <ContextMenu>
+                                <MenuItem Header="Open console" Command="{Binding OpenConsoleCommand}" />
+                                <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
+                              </ContextMenu>
+                            </Border.ContextMenu>
+                            <Grid ColumnDefinitions="4,Auto,Auto,Auto,3*,3*,2*,2*,3*" MinHeight="40">
+                              <Border Background="{Binding BranchBar}" />
+                              <CheckBox Grid.Column="1" IsChecked="{Binding IsSelected}" Margin="8,0,0,0" MinWidth="0"
+                                        AutomationProperties.Name="{Binding Name}" />
+                              <Button Grid.Column="2" Classes="flat" Command="{Binding ToggleExpandedCommand}" Width="28"
+                                      AutomationProperties.Name="Show branches" ToolTip.Tip="Show branches" VerticalAlignment="Center">
+                                <Panel>
+                                  <TextBlock Text="▶" FontSize="11" IsVisible="{Binding !IsExpanded}" HorizontalAlignment="Center" />
+                                  <TextBlock Text="▼" FontSize="11" IsVisible="{Binding IsExpanded}" HorizontalAlignment="Center" />
+                                </Panel>
+                              </Button>
+                              <Button Grid.Column="3" Classes="flat" Command="{Binding ToggleFavouriteCommand}" Width="28"
+                                      AutomationProperties.Name="Favourite" ToolTip.Tip="Favourite" VerticalAlignment="Center">
+                                <Panel>
+                                  <TextBlock Text="☆" IsVisible="{Binding !IsFavourite}" Classes="muted" HorizontalAlignment="Center" />
+                                  <TextBlock Text="★" IsVisible="{Binding IsFavourite}" Foreground="{DynamicResource Warn}" HorizontalAlignment="Center" />
+                                </Panel>
+                              </Button>
+                              <TextBlock Grid.Column="4" Text="{Binding Name}" ToolTip.Tip="{Binding Path}" Margin="6,0,8,0"
+                                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                              <Button Grid.Column="5" Classes="flat" Padding="0" Command="{Binding SelectSameBranchCommand}"
+                                      VerticalAlignment="Center" ToolTip.Tip="Select every listed repository on this branch">
+                                <Border Background="{Binding BranchFill}" CornerRadius="10" Padding="10,2">
+                                  <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="detached" IsVisible="{Binding IsDetached}" Foreground="{Binding BranchText}" FontStyle="Italic" FontSize="12.5" />
+                                    <TextBlock Text="{Binding BranchName}" Foreground="{Binding BranchText}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                  </StackPanel>
+                                </Border>
+                              </Button>
+                              <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0,0,0">
+                                <TextBlock Text="{Binding Changes}" ToolTip.Tip="{Binding ChangesTip}" Foreground="{DynamicResource Warn}" FontSize="12.5" />
+                                <TextBlock Text="{Binding Sync}" ToolTip.Tip="{Binding SyncTip}" Classes="muted" FontSize="12.5" />
+                              </StackPanel>
+                              <Button Grid.Column="7" Classes="flat" Padding="0" Margin="8,0,0,0" Command="{Binding OpenPrCommand}" VerticalAlignment="Center"
+                                      ToolTip.Tip="{Binding PrTip}">
+                                <Panel>
+                                  <Border Background="{DynamicResource PrFill}" CornerRadius="10" Padding="10,2" IsVisible="{Binding HasOwnPr}">
+                                    <TextBlock Text="{Binding PrLabel}" Foreground="{DynamicResource PrText}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                  </Border>
+                                  <TextBlock Text="{Binding PrLabel}" IsVisible="{Binding !HasOwnPr}" Classes="muted" FontSize="12.5" />
+                                </Panel>
+                              </Button>
+                              <DockPanel Grid.Column="8" Margin="8,0,12,0" VerticalAlignment="Center" ToolTip.Tip="{Binding Details}">
+                                <ProgressBar DockPanel.Dock="Left" IsIndeterminate="{Binding IsRunning}" IsVisible="{Binding IsRunning}" MinWidth="60" Width="60" />
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding StateIcon}" FontWeight="Bold" Margin="0,0,6,0"
+                                           Classes.failed="{Binding IsFailed}" Classes.skipped="{Binding IsSkipped}" Classes.success="{Binding IsSuccess}" />
+                                <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" FontSize="12.5"
+                                           Classes.failed="{Binding IsFailed}" Classes.skipped="{Binding IsSkipped}" Classes.success="{Binding IsSuccess}" />
+                              </DockPanel>
+                            </Grid>
+                          </Border>
+                          <!-- Branches -->
+                          <Border IsVisible="{Binding IsExpanded}" Padding="76,8,16,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                            <StackPanel>
+                              <SelectableTextBlock Text="{Binding Details}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource Danger}"
+                                                   FontSize="12.5" TextWrapping="Wrap" Margin="8,0,0,8" />
+                              <Grid ColumnDefinitions="*,16,*">
+                                <DockPanel>
+                                  <TextBlock DockPanel.Dock="Top" Classes="muted" FontWeight="SemiBold" Margin="8,0,0,4"
+                                             Text="{Binding LocalBranches.Count, StringFormat='Local ({0})'}" />
+                                  <ScrollViewer MaxHeight="280">
+                                    <ItemsControl ItemsSource="{Binding LocalBranches}" ItemTemplate="{StaticResource BranchTemplate}" />
+                                  </ScrollViewer>
+                                </DockPanel>
+                                <DockPanel Grid.Column="2">
+                                  <TextBlock DockPanel.Dock="Top" Classes="muted" FontWeight="SemiBold" Margin="8,0,0,4"
+                                             Text="{Binding RemoteBranches.Count, StringFormat='Remote ({0})'}" />
+                                  <ScrollViewer MaxHeight="280">
+                                    <ItemsControl ItemsSource="{Binding RemoteBranches}" ItemTemplate="{StaticResource BranchTemplate}" />
+                                  </ScrollViewer>
+                                </DockPanel>
+                              </Grid>
+                            </StackPanel>
+                          </Border>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</Window>

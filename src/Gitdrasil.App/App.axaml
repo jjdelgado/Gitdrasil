@@ -1,0 +1,39 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Gitdrasil.App.App" Name="Gitdrasil">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Bg" Color="#F6F7F9" />
+          <SolidColorBrush x:Key="Card" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Line" Color="#DFE2E8" />
+          <SolidColorBrush x:Key="RowHover" Color="#F0F3F8" />
+          <SolidColorBrush x:Key="RowSelected" Color="#E3EDFC" />
+          <SolidColorBrush x:Key="Muted" Color="#5B6472" />
+          <SolidColorBrush x:Key="Danger" Color="#C0271D" />
+          <SolidColorBrush x:Key="PrFill" Color="#6B3FC4" />
+          <SolidColorBrush x:Key="PrText" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="Warn" Color="#8F5600" />
+          <SolidColorBrush x:Key="Good" Color="#1B7A3D" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Bg" Color="#15181D" />
+          <SolidColorBrush x:Key="Card" Color="#1C2027" />
+          <SolidColorBrush x:Key="Line" Color="#2E343E" />
+          <SolidColorBrush x:Key="RowHover" Color="#242A33" />
+          <SolidColorBrush x:Key="RowSelected" Color="#213450" />
+          <SolidColorBrush x:Key="Muted" Color="#9AA4B2" />
+          <SolidColorBrush x:Key="Danger" Color="#FF8A80" />
+          <SolidColorBrush x:Key="PrFill" Color="#C9B2FF" />
+          <SolidColorBrush x:Key="PrText" Color="#24104F" />
+          <SolidColorBrush x:Key="Warn" Color="#F0B45A" />
+          <SolidColorBrush x:Key="Good" Color="#6CCB8B" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>

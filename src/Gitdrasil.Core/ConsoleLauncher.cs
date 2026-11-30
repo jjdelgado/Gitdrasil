@@ -1,0 +1,86 @@
+using System.Diagnostics;
+
+namespace Gitdrasil.Core;
+
+public interface IConsoleLauncher
+{
+    IReadOnlyList<string> Consoles { get; }
+
+    /// <summary>Name of the file manager, also accepted by Open.</summary>
+    string FolderName { get; }
+
+    void Open(string path, string app);
+}
+
+public sealed class ConsoleLauncher : IConsoleLauncher
+{
+    private readonly List<(string Name, Func<string, ProcessStartInfo?> Make)> _apps = [];
+    private readonly GitRunner _git;
+
+    public string FolderName { get; } =
+        OperatingSystem.IsWindows() ? "Folder (File Explorer)" : OperatingSystem.IsMacOS() ? "Folder (Finder)" : "Folder";
+
+    public ConsoleLauncher(GitRunner git)
+    {
+        _git = git;
+        if (OperatingSystem.IsWindows())
+        {
+            // Looked up on every use, because it follows the configured git location.
+            _apps.Add(("Git Bash", p => FindGitBash() is { } bash ? Start(bash, p, "--cd=" + p) : null));
+            if (OnPath("wt.exe") is { } wt) Add("Windows Terminal", wt, p => ["-d", p]);
+            Add("PowerShell", "powershell.exe", _ => ["-NoExit", "-NoLogo"]);
+            Add("Command Prompt", "cmd.exe", _ => ["/K"]);
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            Add("Terminal", "open", p => ["-a", "Terminal", p]);
+            if (Directory.Exists("/Applications/iTerm.app")) Add("iTerm", "open", p => ["-a", "iTerm", p]);
+        }
+        else
+        {
+            if (OnPath("x-terminal-emulator") is { } xt) Add("Default terminal", xt, _ => []);
+            if (OnPath("gnome-terminal") is { } gt) Add("GNOME Terminal", gt, p => ["--working-directory=" + p]);
+            if (OnPath("konsole") is { } k) Add("Konsole", k, p => ["--workdir", p]);
+            if (OnPath("xterm") is { } x) Add("xterm", x, _ => []);
+        }
+    }
+
+    public IReadOnlyList<string> Consoles =>
+        [.. _apps.Where(a => a.Name != "Git Bash" || FindGitBash() != null).Select(a => a.Name)];
+
+    public void Open(string path, string app)
+    {
+        if (!Directory.Exists(path)) throw new InvalidOperationException("Folder not found: " + path);
+        ProcessStartInfo? psi;
+        if (app == FolderName)
+            psi = Start(OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")
+                : OperatingSystem.IsMacOS() ? "open" : "xdg-open", path, path);
+        else
+            psi = _apps.FirstOrDefault(a => a.Name == app).Make?.Invoke(path)
+                ?? _apps.Select(a => a.Make(path)).FirstOrDefault(s => s != null)
+                ?? throw new InvalidOperationException("No terminal application found");
+        Process.Start(psi)?.Dispose();
+    }
+
+    private void Add(string name, string exe, Func<string, string[]> args) => _apps.Add((name, p => Start(exe, p, args(p))));
+
+    private static ProcessStartInfo Start(string exe, string path, params string[] args)
+    {
+        // UseShellExecute gives console programs their own window on Windows.
+        var psi = new ProcessStartInfo(exe) { WorkingDirectory = path, UseShellExecute = OperatingSystem.IsWindows() };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    private string? FindGitBash()
+    {
+        // git.exe lives in <root>\cmd, <root>\bin or <root>\mingw64\bin
+        for (var d = Path.GetDirectoryName(_git.Executable); d != null; d = Path.GetDirectoryName(d))
+            if (Path.Combine(d, "git-bash.exe") is var f && File.Exists(f)) return f;
+        return null;
+    }
+
+    private static string? OnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        .Select(d => Path.Combine(d.Trim('"'), exe)).FirstOrDefault(Path.Exists);
+}

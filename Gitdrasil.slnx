@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Gitdrasil.App/Gitdrasil.App.csproj" />
+    <Project Path="src/Gitdrasil.Core/Gitdrasil.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gitdrasil.Tests/Gitdrasil.Tests.csproj" />
+  </Folder>
+</Solution>

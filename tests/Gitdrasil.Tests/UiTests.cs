@@ -1,0 +1,409 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Gitdrasil.App;
+using Gitdrasil.Core;
+using Xunit;
+
+namespace Gitdrasil.Tests;
+
+/// <summary>Drives the real window with simulated input. Set GITDRASIL_SHOTS to a folder to save screenshots.</summary>
+public sealed class UiTests : IDisposable
+{
+    private sealed class FakeLauncher : IConsoleLauncher
+    {
+        public List<string> Opened { get; } = [];
+        public List<string> Apps { get; } = [];
+        public IReadOnlyList<string> Consoles => ["Git Bash", "Other"];
+        public string FolderName => "Folder";
+        public void Open(string path, string app) { Opened.Add(Path.GetFileName(path)); Apps.Add(app); }
+    }
+
+    private sealed class FakePrs : IPullRequestSource
+    {
+        public Dictionary<string, PullRequestResult> Results { get; } = [];
+        public int Calls;
+        public void Reset() { }
+        public Task<PullRequestResult> GetAsync(GitRepo repo, IReadOnlyList<string> targets, CancellationToken ct)
+        {
+            Calls++;
+            var r = Results.GetValueOrDefault(Path.GetFileName(repo.Path), new([]));
+            return Task.FromResult(r with { Items = [.. r.Items.Where(p => targets.Contains(p.Target))] });
+        }
+    }
+
+    public static class HeadlessApp
+    {
+        public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App.App>().UseSkia().WithInterFont()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
+    }
+
+    private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.StartNew(typeof(HeadlessApp));
+    private readonly Sandbox _s = new();
+    private readonly FakeLauncher _launcher = new();
+    private readonly FakePrs _prs = new();
+    private MainViewModel _vm = null!;
+    private MainWindow _w = null!;
+
+    private bool UseRealPrs { get; set; }
+
+    public void Dispose() => _s.Dispose();
+
+    private Task Ui(Func<Task> test) => Session.Dispatch(async () =>
+    {
+        new SettingsStore(_s.SettingsFile).Save(new Settings { Folder = _s.Work, Theme = "Light" });
+        await Open();
+        try { await test(); } finally { _w.Close(); }
+        return 0;
+    }, CancellationToken.None);
+
+    private async Task Open()
+    {
+        _vm = new MainViewModel(new SettingsStore(_s.SettingsFile), _launcher, new GitRunner(), UseRealPrs ? new PullRequestClient() : _prs);
+        _w = new MainWindow(_vm) { Width = 1280, Height = 800 };
+        _w.Show();
+        await Idle();
+    }
+
+    private async Task Idle()
+    {
+        for (var i = 0; i < 1500; i++)
+        {
+            await Task.Delay(20);
+            if (!_vm.IsBusy) { _w.UpdateLayout(); return; }
+        }
+        throw new TimeoutException(_vm.StatusText);
+    }
+
+    private RepoViewModel Row(string name) => _vm.All.Single(r => r.Name == name);
+    private string[] Shown(GroupViewModel g) => g.Repos.Select(r => r.Name).ToArray();
+
+    private IEnumerable<T> Find<T>(Func<T, bool> f) where T : Control =>
+        _w.GetVisualDescendants().OfType<T>().Where(c => c.IsEffectivelyVisible && f(c));
+
+    private TextBlock Text(string text, object? context = null) =>
+        Find<TextBlock>(t => t.Text == text && (context == null || t.DataContext == context)).First();
+
+    private void Click(Control c, int times = 1, RawInputModifiers mods = RawInputModifiers.None)
+    {
+        _w.UpdateLayout();
+        var p = c.TranslatePoint(new Point(Math.Min(8, c.Bounds.Width / 2), c.Bounds.Height / 2), _w)!.Value;
+        for (var i = 0; i < times; i++)
+        {
+            _w.MouseDown(p, MouseButton.Left, mods);
+            _w.MouseUp(p, MouseButton.Left, mods);
+        }
+        Dispatcher.UIThread.RunJobs();
+        _w.UpdateLayout();
+    }
+
+    private void Shot(string name)
+    {
+        if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is { Length: > 0 } dir)
+#pragma warning disable CS0618 // the encoder-options overload adds nothing here
+            _w.CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
+#pragma warning restore CS0618
+    }
+
+    [Fact]
+    public Task Lists_sorted_and_favourites_persist() => Ui(async () =>
+    {
+        foreach (var n in new[] { "zeta", "Alpha", "mid" }) _s.Clone(n);
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Equal(["Alpha", "mid", "zeta"], Shown(_vm.Others));
+        Click(Text("☆", Row("zeta")));
+        Assert.Equal(["zeta"], Shown(_vm.Favourites));
+        Assert.Equal(["Alpha", "mid"], Shown(_vm.Others));
+        _w.Close(); await Open();
+        Assert.Equal(["zeta"], Shown(_vm.Favourites));
+    });
+
+    [Fact]
+    public Task Search_by_name_and_branch() => Ui(async () =>
+    {
+        _s.Clone("one"); _s.Git(_s.Clone("two"), "checkout", "-q", "feature/a");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        _vm.BranchFilter = "FEAT"; Assert.Equal(["two"], Shown(_vm.Others));
+        _vm.NameFilter = "on"; Assert.Empty(_vm.Others.Repos);
+        _vm.BranchFilter = ""; Assert.Equal(["one"], Shown(_vm.Others));
+    });
+
+    [Fact]
+    public Task Selection_by_group_branch_and_modifier_keys() => Ui(async () =>
+    {
+        foreach (var n in new[] { "a", "b", "c" }) _s.Clone(n);
+        _s.Git(Path.Combine(_s.Work, "c"), "checkout", "-q", "feature/a");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        string[] Sel() => _vm.All.Where(r => r.IsSelected).Select(r => r.Name).Order().ToArray();
+        var group = Find<CheckBox>(c => c.DataContext is GroupViewModel).First();
+        Click(group); Assert.Equal(["a", "b", "c"], Sel());
+        Click(group); Assert.Empty(Sel());
+        Click(Text("master", Row("a"))); Assert.Equal(["a", "b"], Sel());
+        Assert.Null(_vm.Others.IsChecked);
+        Assert.Equal("Fetch 2 selected", _vm.FetchLabel);
+        _vm.NameFilter = "b"; Assert.Equal("2 selected (1 hidden by search)", _vm.SelectionText); _vm.NameFilter = "";
+        _vm.ClearSelectionCommand.Execute(null);
+        _w.UpdateLayout();
+        Click(Text("a", Row("a")), mods: RawInputModifiers.Control); Assert.Equal(["a"], Sel());
+        Click(Text("c", Row("c")), mods: RawInputModifiers.Shift); Assert.Equal(["a", "b", "c"], Sel());
+        Click(Text("c", Row("c"))); Assert.Equal(["a", "b", "c"], Sel());
+    });
+
+    [Fact]
+    public Task Double_click_opens_console_but_not_from_the_controls() => Ui(async () =>
+    {
+        _s.Clone("repo");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Click(Text("repo", Row("repo")), 2);
+        Assert.Equal(["repo"], _launcher.Opened);
+        Click(Find<CheckBox>(c => c.DataContext is RepoViewModel).First(), 2);
+        Click(Text("☆", Row("repo")), 2);
+        Assert.Single(_launcher.Opened);
+    });
+
+    [Fact]
+    public Task Expanding_lists_branches_and_double_click_checks_out() => Ui(async () =>
+    {
+        var d = _s.Clone("repo");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Click(Text("▶", Row("repo")));
+        await Task.Delay(800); _w.UpdateLayout();
+        Shot("expanded");
+        Click(Text("feature/a")); Assert.Equal("master", _s.Head(d));
+        await Task.Delay(700);
+        Click(Text("origin/feature/remote-only"), 2);
+        await Idle();
+        Assert.Equal("feature/remote-only", _s.Head(d));
+        Assert.Equal("feature/remote-only", Row("repo").BranchName);
+        Assert.Equal(3, Row("repo").LocalBranches.Count);
+        Assert.Empty(_launcher.Opened);
+    });
+
+    [Fact]
+    public Task Failing_repo_is_marked_and_the_rest_continue() => Ui(async () =>
+    {
+        foreach (var n in new[] { "aaa", "bad", "ccc" }) { _s.Clone(n); _s.Push(n); }
+        _s.Git(Path.Combine(_s.Work, "bad"), "remote", "set-url", "origin", Path.Combine(_s.Work, "nowhere"));
+        _s.Git(Path.Combine(_s.Work, "ccc"), "checkout", "-qb", "feature/shared");
+        _s.Clone("ddd"); _s.Git(Path.Combine(_s.Work, "ddd"), "checkout", "-qb", "feature/shared");
+        Sandbox.Write(Path.Combine(_s.Work, "ddd"), "new.txt", "");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        _vm.SetFavourite(Row("ddd"), true);
+        Click(_w.FindControl<Button>("PullButton")!); await Idle();
+        Assert.Equal((RowState.Success, RowState.Failed, RowState.Skipped), (Row("aaa").State, Row("bad").State, Row("ccc").State));
+        Assert.Equal("Pull: 1 succeeded, 2 skipped, 1 failed", _vm.StatusText);
+        Assert.Equal(Row("ccc").BranchFill!.ToString(), Row("ddd").BranchFill!.ToString());
+        Assert.NotEqual(Row("aaa").BranchFill!.ToString(), Row("ddd").BranchFill!.ToString());
+        Shot("pull-light");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("pull-dark");
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Expired_sign_in_asks_once_per_account(bool accepts) => Ui(async () =>
+    {
+        // Local server: 401 without credentials; with them, an empty repository or 401 again.
+        using var server = new System.Net.HttpListener();
+        var port = Random.Shared.Next(20000, 60000);
+        server.Prefixes.Add($"http://127.0.0.1:{port}/");
+        server.Start();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var c = await server.GetContextAsync();
+                if (c.Request.Headers["Authorization"] == null || !accepts)
+                {
+                    c.Response.StatusCode = 401;
+                    c.Response.AddHeader("WWW-Authenticate", "Basic realm=\"x\"");
+                }
+                else c.Response.ContentType = "text/plain"; // "dumb" protocol: no refs
+                c.Response.Close();
+            }
+        });
+        // Stand-in for the credential manager: logs each time it would show a window.
+        var windows = Path.Combine(_s.Work, "windows.log").Replace('\\', '/');
+        var helper = $"!f() {{ [ \"$1\" = get ] || exit 0; [ \"$GCM_INTERACTIVE\" = never ] && exit 1; echo x >> '{windows}'; echo username=u; echo password=p; }}; f";
+        foreach (var n in new[] { "a", "b", "c" })
+        {
+            var d = _s.Clone(n);
+            _s.Git(d, "config", "--add", "credential.helper", "");
+            _s.Git(d, "config", "--add", "credential.helper", helper);
+            _s.Git(d, "config", "core.askPass", "true"); // no GUI fallback
+            _s.Git(d, "remote", "set-url", "origin", $"http://127.0.0.1:{port}/org/{n}");
+        }
+        _s.Clone("ok");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Click(_w.FindControl<Button>("FetchButton")!); await Idle();
+        Assert.True(Row("a").State == (accepts ? RowState.Success : RowState.Failed), Row("a").Details);
+        Assert.Equal(accepts ? "Fetch: 4 succeeded" : "Fetch: 1 succeeded, 3 failed", _vm.StatusText);
+        if (!accepts) Assert.Single(File.ReadAllLines(windows)); // the other two were not asked again
+    });
+
+    [Fact]
+    public Task Only_selected_repos_are_touched() => Ui(async () =>
+    {
+        foreach (var n in new[] { "a", "b" }) { _s.Clone(n); _s.Push(n); }
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Row("a").IsSelected = true;
+        Click(_w.FindControl<Button>("FetchButton")!); await Idle();
+        Assert.Equal(("↓1", ""), (Row("a").Sync, Row("b").Sync));
+    });
+
+    [Fact]
+    public Task Update_master_on_everything_asks_first() => Ui(async () =>
+    {
+        var d = _s.Clone("a"); _s.Git(d, "checkout", "-q", "feature/a"); _s.Push("a");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var button = _w.FindControl<Button>("MainButton")!;
+        Click(button);
+        var dialog = _w.OwnedWindows.Single();
+        dialog.Close(false); await Idle();
+        Assert.Equal("feature/a", _s.Head(d));
+        Row("a").IsSelected = true;
+        Click(button); await Idle();
+        Assert.Equal("master", _s.Head(d));
+        Assert.Equal("On master. Pulled 1 commit", Row("a").Message);
+    });
+
+    private static PullRequest Pr(int n, string? head, string target = "develop") => new(n, "Title " + n, head, target, "https://example.invalid/" + n);
+
+    [Fact]
+    public Task Pull_requests_are_shown_for_the_current_branch() => Ui(async () =>
+    {
+        foreach (var n in new[] { "own", "other", "none", "unknown", "fork", "tracking" }) _s.Clone(n);
+        _s.Git(Path.Combine(_s.Work, "own"), "checkout", "-q", "feature/a");
+        // named differently locally, but not pushed: it only tracks the target branch
+        _s.Git(Path.Combine(_s.Work, "tracking"), "update-ref", "refs/remotes/origin/develop", "HEAD");
+        _s.Git(Path.Combine(_s.Work, "tracking"), "checkout", "-q", "-b", "fresh", "--track", "origin/develop");
+        _prs.Results["own"] = new([Pr(1, "feature/a"), Pr(2, "feature/b"), Pr(3, "feature/a", "test")]);
+        _prs.Results["other"] = new([Pr(4, "feature/a")]);
+        _prs.Results["unknown"] = new([], "Sign-in needed");
+        _prs.Results["fork"] = new([Pr(5, null)]);
+        _prs.Results["tracking"] = new([Pr(6, "develop")]);
+        _vm.RefreshCommand.Execute(null); await Idle(); await _vm.CheckPullRequestsAsync();
+        Assert.Equal(["PR #1 → develop", "1 other PR", "", "PR ?", "1 other PR", "1 other PR"],
+            new[] { "own", "other", "none", "unknown", "fork", "tracking" }.Select(n => Row(n).PrLabel));
+        Assert.Equal("1 on a branch with a PR to develop · 1 not checked", _vm.PrText);
+        Shot("prs-light"); _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("prs-dark"); _vm.Theme = "Light";
+
+        Uri? opened = null;
+        _vm.OpenUri = u => { opened = u; return Task.CompletedTask; };
+        _w.UpdateLayout();
+        Click(Find<TextBlock>(t => t.Text == "PR #1 → develop" && t.IsEffectivelyVisible).First());
+        Assert.Equal("https://example.invalid/1", opened?.AbsoluteUri);
+        Assert.Empty(_launcher.Opened);
+
+        // follows the branch without asking the server again
+        var calls = _prs.Calls;
+        await _vm.CheckoutAsync(new BranchViewModel(Row("other"), new Branch("feature/a", "feature/a", false, false)));
+        Assert.True(Row("other").HasOwnPr);
+        Assert.Equal(calls, _prs.Calls);
+
+        _vm.PullRequestTargets = "test"; await Task.Delay(200);
+        Assert.Equal("PR #3 → test", Row("own").PrLabel);
+        _vm.PullRequestTargets = "develop, test"; await Task.Delay(200);
+        Assert.Equal("PR #1 → develop PR #3 → test", Row("own").PrLabel);
+        _vm.PullRequestTargets = ""; await Task.Delay(200);
+        Assert.Equal(("", ""), (Row("own").PrLabel, _vm.PrText));
+    });
+
+    [Fact]
+    public Task New_branch_needs_a_selection_and_touches_only_it() => Ui(async () =>
+    {
+        foreach (var n in new[] { "a", "b", "c" }) _s.Clone(n);
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var button = _w.FindControl<Button>("NewBranchButton")!;
+        Assert.False(button.IsEffectivelyEnabled);
+        Click(button); Assert.Empty(_w.OwnedWindows);
+
+        Row("a").IsSelected = Row("b").IsSelected = true;
+        Dispatcher.UIThread.RunJobs();
+        Click(button);
+        var dialog = _w.OwnedWindows.Single();
+        var box = dialog.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "BranchNameBox");
+        async Task Submit(string name)
+        {
+            box.Text = name;
+            var create = dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CreateBranchButton");
+            create.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(800);
+        }
+        await Submit("bad name");
+        if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is { Length: > 0 })
+#pragma warning disable CS0618
+            dialog.CaptureRenderedFrame()?.Save(Path.Combine(Environment.GetEnvironmentVariable("GITDRASIL_SHOTS")!, "dialog.png"));
+#pragma warning restore CS0618
+        Assert.Single(_w.OwnedWindows); // stays open, showing why
+        await Submit("feature/new"); await Idle();
+        Assert.Empty(_w.OwnedWindows);
+        Assert.Equal(["feature/new", "feature/new", "master"], new[] { "a", "b", "c" }.Select(n => _s.Head(Path.Combine(_s.Work, n))));
+        Assert.Equal("New branch: 2 succeeded", _vm.StatusText);
+    });
+
+    [Fact]
+    public Task Double_click_can_open_the_folder() => Ui(async () =>
+    {
+        _s.Clone("repo");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Equal(["Git Bash", "Other", "Folder"], _vm.OpenTargets);
+        _vm.Console = "Folder";
+        Click(Text("repo", Row("repo")), 2);
+        Row("repo").OpenConsoleCommand.Execute(null); // context menu still offers a console
+        Assert.Equal(["Folder", "Git Bash"], _launcher.Apps);
+        Assert.Equal("Folder", new SettingsStore(_s.SettingsFile).Load().Console);
+    });
+
+    [Fact]
+    public Task Git_location_can_be_changed_and_detected_again() => Ui(async () =>
+    {
+        _s.Clone("repo");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.StartsWith("Detected: ", _vm.GitInfo);
+        _vm.GitPath = _s.Work; await Idle();
+        Assert.True(_vm.IsGitMissing);
+        Assert.Equal("There is no git in this location.", _vm.StatusText);
+        Assert.Equal(RowState.Failed, Row("repo").State);
+        _vm.GitPath = Path.GetDirectoryName(GitLocator.Detect())!; await Idle();
+        Assert.StartsWith("Using: ", _vm.GitInfo);
+        Assert.Equal("master", Row("repo").BranchName);
+        _vm.GitPath = ""; await Idle();
+        Assert.StartsWith("Detected: ", _vm.GitInfo);
+    });
+
+    [Fact]
+    public Task Preferences_show_the_new_options() => Ui(async () =>
+    {
+        var prefs = Find<Button>(b => b.Content as string == "Preferences").Single();
+        Click(prefs); await Task.Delay(300); Dispatcher.UIThread.RunJobs();
+        var content = ((Avalonia.Controls.Flyout)prefs.Flyout!).Content as Control;
+        Assert.True(content!.IsEffectivelyVisible);
+        var box = content.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PrTargetsBox");
+        box.Text = "release";
+        Assert.Equal("develop", _vm.PullRequestTargets); // not while typing
+        box.Focus(); _w.UpdateLayout();
+        box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Equal("release", _vm.PullRequestTargets);
+        Shot("prefs");
+    });
+
+    /// <summary>Optional read-only look at a real folder: GITDRASIL_LOOK=path. Only lists statuses and branches.</summary>
+    [Fact]
+    public Task Look_at_real_folder() => Ui(async () =>
+    {
+        if (Environment.GetEnvironmentVariable("GITDRASIL_LOOK") is not { Length: > 0 } folder) return;
+        if (Environment.GetEnvironmentVariable("GITDRASIL_LOOK_PRS") == "1") { UseRealPrs = true; new SettingsStore(_s.SettingsFile).Save(new Settings { Folder = folder, Theme = "Light", PullRequestTargets = Environment.GetEnvironmentVariable("GITDRASIL_LOOK_TARGETS") ?? "develop" }); _w.Close(); await Open(); }
+        await _vm.OpenFolderAsync(folder); await Idle();
+        for (var i = 0; i < 600 && _vm.PrText.StartsWith("Checking"); i++) await Task.Delay(100);
+        if (UseRealPrs) File.WriteAllLines(Path.Combine(Environment.GetEnvironmentVariable("GITDRASIL_SHOTS")!, "prs.txt"),
+            _vm.All.Select(r => $"{r.Name} | {r.BranchName} | {r.PrLabel} | {(r.IsPrUnknown ? r.PrTip : "")}").Append(_vm.PrText));
+        Shot("real-light");
+        _vm.All[1].IsExpanded = true; _vm.All[2].IsSelected = true;
+        await Task.Delay(1000); _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("real-dark");
+        Assert.NotEmpty(_vm.All);
+    });
+}

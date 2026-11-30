@@ -1,0 +1,54 @@
+using System.Text.Json;
+
+namespace Gitdrasil.Core;
+
+public sealed class Settings
+{
+    public string Folder { get; set; } = "";
+    public int ScanDepth { get; set; } = 2;
+    public string Theme { get; set; } = "System";
+    public string Console { get; set; } = "";
+    public string MainBranches { get; set; } = "master, main";
+    /// <summary>Pull request target branches, comma separated. Empty turns the check off.</summary>
+    public string PullRequestTargets { get; set; } = "develop";
+
+    /// <summary>Git executable or folder. Empty means detect.</summary>
+    public string GitPath { get; set; } = "";
+
+    public int Parallel { get; set; } = 6;
+    public List<string> Favourites { get; set; } = [];
+
+    public IReadOnlyList<string> MainNames() => Names(MainBranches);
+    public IReadOnlyList<string> PullRequestTargetNames() => [.. Names(PullRequestTargets).Distinct()];
+
+    private static string[] Names(string list) =>
+        list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+}
+
+public sealed class SettingsStore(string file)
+{
+    /// <summary>GITDRASIL_SETTINGS overrides the location.</summary>
+    public static string DefaultFile =>
+        Environment.GetEnvironmentVariable("GITDRASIL_SETTINGS") is { Length: > 0 } f ? f
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Gitdrasil", "settings.json");
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public Settings Load()
+    {
+        if (!File.Exists(file)) return new Settings();
+        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(file)) ?? new Settings(); }
+        catch (JsonException)
+        {
+            File.Copy(file, file + ".bad", true); // keep the favourites recoverable
+            return new Settings();
+        }
+    }
+
+    public void Save(Settings s)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!);
+        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(s, Json));
+        File.Move(file + ".tmp", file, true);
+    }
+}
