@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         vm.OpenUri = async u => await Launcher.LaunchUriAsync(u);
         vm.ThemeChanged += ApplyTheme;
         InitializeComponent();
+        Title = "Gitdrasil " + AppVersion;
         ApplyTheme(vm.Theme);
         ActualThemeVariantChanged += (_, _) => vm.Repaint();
         Opened += (_, _) => vm.RefreshCommand.Execute(null);
@@ -39,6 +40,11 @@ public partial class MainWindow : Window
         };
         KeyDown += (_, e) => { if (e.Key == Key.F5 && vm.RefreshCommand.CanExecute(null)) vm.RefreshCommand.Execute(null); };
     }
+
+    /// <summary>The version the build was given, e.g. 0.1.12-beta.</summary>
+    public static string AppVersion { get; } =
+        (typeof(MainWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion.Split('+')[0] ?? "";
 
     private void ApplyTheme(string theme) => RequestedThemeVariant = theme switch
     {

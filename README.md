@@ -30,9 +30,36 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 
 Settings are in `%APPDATA%/Gitdrasil/settings.json` (`~/.config/Gitdrasil` on Linux, `~/Library/Application Support/Gitdrasil` on macOS).
 
+## Install
+
+Download from [Releases](https://github.com/jjdelgado/Gitdrasil/releases):
+
+- Windows: `…-win-x64-setup.exe` (installs for your user, no admin rights), or the portable zip.
+  The builds are not code-signed yet, so SmartScreen warns on first run: *More info → Run anyway*.
+- Linux: `sudo apt install ./gitdrasil_…_amd64.deb`, or unpack the tarball and run `Gitdrasil`.
+
+## Versions
+
+Each pull request merged into `main` is released as the next patch: `v0.1.0`, `v0.1.1`, … The release line is
+`GitdrasilRelease` in [Directory.Build.props](Directory.Build.props); set it to `0.2` or `1.0` to start a new one.
+While on 0.x, releases are marked as pre-releases on GitHub.
+
+Betas and release candidates are made by hand, from any branch, for the next release: `0.1.5-beta.1`,
+`0.1.5-rc.1`, `0.1.5-rc.2`, … They sort before `0.1.5` itself.
+
 ## Build
 
     dotnet test
-    dotnet publish src/Gitdrasil.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+    ./build/package-windows.ps1 -Version 0.1.0-dev -FileVersion 0.1.0.0   # needs Inno Setup 6, or add -NoInstaller
+    ./build/package-linux.sh 0.1.0-dev 0.1.0.0                             # on Linux, needs dpkg-deb
 
-Use `linux-x64`, `osx-arm64` or `osx-x64` for the other systems.
+Packages land in `dist/`.
+
+## Continuous integration
+
+- **CI** ([ci.yml](.github/workflows/ci.yml)): builds and tests on Windows and Linux for every pull request.
+  Protect `main` by requiring *Test (windows-latest)* and *Test (ubuntu-latest)*.
+- **Release** ([release.yml](.github/workflows/release.yml)): when a pull request is merged into `main`, runs the
+  tests, builds the Windows installer and Linux packages, tags the merge commit `v0.1.N` and publishes the release.
+  For a beta or release candidate, open *Actions → Release → Run workflow*, pick the branch and `beta` or `rc`: it
+  is tagged and published as a pre-release. Pick `none` for packages kept only as artifacts of that run (90 days).

@@ -1,0 +1,117 @@
+name: Release
+
+# Merged into main (the only way onto main once it is protected): test, package, tag v0.1.N and publish it.
+# By hand (Actions → Release → Run workflow, on any branch): a beta or release candidate, published as a
+# pre-release, or "none" for packages kept as workflow artifacts only. Nothing but main is released automatically.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: What to build from this branch
+        type: choice
+        options: [none, beta, rc]
+        default: none
+
+permissions:
+  contents: read
+
+# One release from main at a time, so two merges cannot claim the same number. Hand-made builds queue
+# separately: they get tags of their own (rc/beta) or none, so they never collide with a release.
+concurrency:
+  group: release-${{ github.event_name == 'push' && 'main' || 'manual' }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      file-version: ${{ steps.v.outputs.file-version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      previous-release: ${{ steps.v.outputs.previous-release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags decide the number
+      - id: v
+        name: Work out the version
+        env:
+          KIND: ${{ github.event_name == 'push' && 'release' || inputs.kind }}
+          BRANCH: ${{ github.ref_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          bash build/version.sh "$KIND" "$BRANCH" "$RUN" | tee -a "$GITHUB_OUTPUT"
+          echo "### $(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2) ($KIND from $BRANCH)" >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    needs: [test, version]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build installer and portable zip
+        shell: pwsh
+        run: ./build/package-windows.ps1 -Version '${{ needs.version.outputs.version }}' -FileVersion '${{ needs.version.outputs.file-version }}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gitdrasil-${{ needs.version.outputs.version }}-windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    needs: [test, version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build .deb and tarball
+        run: bash ./build/package-linux.sh '${{ needs.version.outputs.version }}' '${{ needs.version.outputs.file-version }}'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gitdrasil-${{ needs.version.outputs.version }}-linux
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: needs.version.outputs.tag != ''
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Tag and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+          PREVIOUS: ${{ needs.version.outputs.previous-release }}
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          flags=(--generate-notes)
+          # Notes list what changed since the last release, not since the last rc or beta.
+          [ -n "$PREVIOUS" ] && flags+=(--notes-start-tag "$PREVIOUS")
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease) || flags+=(--latest)
+          # Creates the tag on the commit that was built. Fails rather than move a tag that already exists.
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Gitdrasil $VERSION" "${flags[@]}"
