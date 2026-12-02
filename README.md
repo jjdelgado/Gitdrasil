@@ -25,13 +25,32 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Bulk operations suppress sign-in windows, then retry the repositories that need one, asking once per account.
 - Pull requests are read from GitHub and Azure DevOps with the sign-in saved in git's credential helper. It is requested
   without prompting, kept in memory only, and sent only to the provider it belongs to, over HTTPS.
-- Expanding a repository shows where it lives: GitHub, Azure DevOps, GitLab, Bitbucket, Gitea, or another host.
-  Self-hosted servers named like `gitlab.example.com` are recognised; more services are one line in `HostingProvider`.
+- Expanding a repository shows where it lives (see [Supported services](#supported-services)).
 - Preferences › Sign in as picks the account per connection (Azure DevOps organisation or https host). The list starts
   with *Git decides*, then accounts already known from git settings, Git Credential Manager and remote URLs, then
   *Other account…* to type one. Only Gitdrasil's own git commands use the choice; git's settings are not changed.
 - Git is detected. Preferences accepts another executable or installation folder; a wrong one is reported, not ignored.
 - Cancel stops fetches at once but lets a running checkout or merge finish.
+
+## Supported services
+
+Fetch, pull, checkout and new branch work with any git remote. The service only changes what Gitdrasil can show.
+
+| Service | Recognised hosts | Accounts listed from Git Credential Manager | Pull request badge |
+|---|---|---|---|
+| GitHub | `github.com`, `github.*` (Enterprise) | Yes | Yes |
+| Azure DevOps | `dev.azure.com`, `*.visualstudio.com`, `ssh.dev.azure.com` | Yes, per organisation | Yes |
+| GitLab | `gitlab.com`, `gitlab.*` (self-hosted) | No | No |
+| Bitbucket | `bitbucket.org`, `bitbucket.*` (self-hosted) | No | No |
+| Gitea / Forgejo | `codeberg.org`, `gitea.com`, `gitea.*`, `forgejo.*` | No | No |
+| Other host | any https or SSH remote | No | No |
+| Folder | a local path | — | No |
+
+For every https service, the account list also includes user names from git settings (`credential.<url>.username`)
+and from remote URLs (`https://me@host/...`), and *Other account…* accepts any name. SSH remotes sign in with keys,
+so they have no account to choose (GitHub SSH remotes still use the GitHub account to read pull requests).
+
+A service missing from this list is one line in `HostingProvider` ([RemoteInfo.cs](src/Gitdrasil.Core/RemoteInfo.cs)).
 
 Settings are in `%APPDATA%/Gitdrasil/settings.json` (`~/.config/Gitdrasil` on Linux, `~/Library/Application Support/Gitdrasil` on macOS).
 
