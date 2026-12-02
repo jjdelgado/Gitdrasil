@@ -25,6 +25,11 @@
       <Setter Property="FontWeight" Value="Bold" />
       <Setter Property="Foreground" Value="{DynamicResource Good}" />
     </Style>
+    <Style Selector="Border.remote.github"><Setter Property="Background" Value="{DynamicResource GitHubFill}" /></Style>
+    <Style Selector="Border.remote.azure"><Setter Property="Background" Value="{DynamicResource AzureFill}" /></Style>
+    <Style Selector="Border.remote.other"><Setter Property="Background" Value="{DynamicResource Line}" /></Style>
+    <Style Selector="Border.remote.github > TextBlock"><Setter Property="Foreground" Value="{DynamicResource GitHubText}" /></Style>
+    <Style Selector="Border.remote.azure > TextBlock"><Setter Property="Foreground" Value="{DynamicResource AzureText}" /></Style>
     <Style Selector="Border.branch:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
   </Window.Styles>
 
@@ -57,6 +62,23 @@
               <TextBox Text="{Binding MainBranches}" />
               <TextBlock Text="Show pull requests to (empty = off)" Margin="0,6,0,0" />
               <TextBox x:Name="PrTargetsBox" Text="{Binding PullRequestTargets, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown" />
+              <TextBlock Text="Sign in as" Margin="0,6,0,0" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="Used by Gitdrasil only. Empty: git decides, and asks when it has no default account." />
+              <TextBlock Classes="muted" FontSize="12" IsVisible="{Binding !HasConnections}" Text="Refresh to list your repositories' connections." />
+              <ItemsControl x:Name="AccountsList" ItemsSource="{Binding Connections}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ConnectionViewModel">
+                    <StackPanel Margin="0,4,0,0" Spacing="2">
+                      <TextBlock Text="{Binding Title}" FontSize="12.5" />
+                      <TextBox Text="{Binding User, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
+                               PlaceholderText="Git decides" />
+                      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12"
+                                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
               <TextBlock Text="Git location" Margin="0,6,0,0" />
               <TextBox x:Name="GitPathBox" Text="{Binding GitPath, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
                        PlaceholderText="Detect automatically" />
@@ -181,6 +203,15 @@
                           <!-- Branches -->
                           <Border IsVisible="{Binding IsExpanded}" Padding="76,8,16,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
                             <StackPanel>
+                              <!-- Where the remote lives -->
+                              <WrapPanel Margin="8,0,0,8" ItemSpacing="10" ToolTip.Tip="{Binding Remote.SafeUrl}">
+                                <Border Classes="remote" Classes.github="{Binding IsGitHub}" Classes.azure="{Binding IsAzure}"
+                                        Classes.other="{Binding IsOtherRemote}" CornerRadius="4" Padding="8,1">
+                                  <TextBlock x:Name="RemoteKind" Text="{Binding Remote.Title}" FontSize="12" FontWeight="SemiBold" />
+                                </Border>
+                                <TextBlock Text="{Binding Remote.Detail}" FontSize="12.5" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AccountText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
+                              </WrapPanel>
                               <SelectableTextBlock Text="{Binding Details}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource Danger}"
                                                    FontSize="12.5" TextWrapping="Wrap" Margin="8,0,0,8" />
                               <Grid ColumnDefinitions="*,16,*">

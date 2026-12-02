@@ -40,6 +40,8 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     private PullRequestResult? _prs;
     private string? _upstream;
     private string? _prUrl;
+    [ObservableProperty] private RemoteInfo _remote = RemoteInfo.Local;
+    [ObservableProperty] private string _accountText = "";
     [ObservableProperty] private bool _isShared;
     [ObservableProperty] private IBrush? _branchFill;
     [ObservableProperty] private IBrush? _branchText;
@@ -59,7 +61,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     public string StateIcon => State switch { RowState.Success => "✓", RowState.Failed => "✕", RowState.Skipped => "!", RowState.Queued => "…", _ => "" };
 
     partial void OnIsSelectedChanged(bool value) => Main.OnSelectionChanged();
-    partial void OnIsExpandedChanged(bool value) { if (value) _ = LoadBranchesAsync(); }
+    partial void OnIsExpandedChanged(bool value) { if (value) _ = Task.WhenAll(LoadBranchesAsync(), LoadRemoteAsync()); }
 
     [RelayCommand] private void ToggleFavourite() => Main.SetFavourite(this, !IsFavourite);
     [RelayCommand] private void ToggleExpanded() => IsExpanded = !IsExpanded;
@@ -122,6 +124,23 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         SyncTip = $"{s.Ahead} commit(s) to push, {s.Behind} to pull ({s.Upstream})";
         if (IsExpanded) await LoadBranchesAsync();
     }
+
+    public bool IsGitHub => Remote.Kind == RemoteKind.GitHub;
+    public bool IsAzure => Remote.Kind == RemoteKind.AzureDevOps;
+    public bool IsOtherRemote => Remote.Kind is RemoteKind.Other or RemoteKind.None;
+
+    partial void OnRemoteChanged(RemoteInfo value)
+    {
+        OnPropertyChanged(nameof(IsGitHub));
+        OnPropertyChanged(nameof(IsAzure));
+        OnPropertyChanged(nameof(IsOtherRemote));
+        ShowAccount();
+    }
+
+    public async Task LoadRemoteAsync() => Remote = RemoteInfo.FromUrl(await Repo.GetRemoteUrlAsync());
+
+    public void ShowAccount() => AccountText = Remote.Connection is not { } c ? ""
+        : Main.Settings.Accounts.TryGetValue(c.Key, out var user) ? $"Signs in as {user}" : "Account: git decides";
 
     public async Task LoadBranchesAsync()
     {
@@ -236,10 +255,14 @@ public partial class MainViewModel : ObservableObject
     private RepoViewModel? _anchor;
 
     public Settings Settings { get; }
+    public GitRunner Git => _git;
     public GroupViewModel Favourites { get; } = new("Favourites");
     public GroupViewModel Others { get; } = new("Repositories");
     public GroupViewModel[] Groups => [Favourites, Others];
     public IReadOnlyList<RepoViewModel> All => _all;
+
+    /// <summary>Connections of the listed repositories, plus any with a saved account.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<ConnectionViewModel> Connections { get; } = [];
     /// <summary>What a double-click can open: the consoles, then the file manager.</summary>
     public IReadOnlyList<string> OpenTargets { get; private set; } = [];
     public string[] Themes { get; } = ["System", "Light", "Dark"];
@@ -287,6 +310,8 @@ public partial class MainViewModel : ObservableObject
         (_store, _launcher, _git, _prSource) = (store, launcher, git, prSource);
         Settings = store.Load();
         ApplyGitPath();
+        ApplyAccounts();
+        UpdateConnections();
         _favourites = new HashSet<string>(Settings.Favourites, PathComparer);
         _folder = Settings.Folder;
         UpdateView();
@@ -354,6 +379,40 @@ public partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Console));
     }
 
+    /// <summary>Sets the account for a connection; empty clears it. Returns an error, or null.</summary>
+    public string? SetAccount(Connection c, string user)
+    {
+        user = (user ?? "").Trim();
+        if (user != "" && !RemoteInfo.IsValidUser(user)) return "No spaces or control characters";
+        if (user == (Settings.Accounts.GetValueOrDefault(c.Key) ?? "")) return null;
+        if (user == "") Settings.Accounts.Remove(c.Key); else Settings.Accounts[c.Key] = user;
+        Save();
+        ApplyAccounts();
+        _all.ForEach(r => r.ShowAccount());
+        _ = CheckPullRequestsAsync();
+        return null;
+    }
+
+    private void ApplyAccounts() => _git.ConfigOverrides =
+    [
+        .. Settings.Accounts.Where(a => RemoteInfo.IsValidUser(a.Value))
+            .Select(a => (Connection.FromKey(a.Key), a.Value)).Where(a => a.Item1 != null)
+            .Select(a => KeyValuePair.Create(a.Item1!.ConfigKey, a.Value)),
+    ];
+
+    private void UpdateConnections()
+    {
+        var keys = _all.Select(r => r.Remote.Connection?.Key).OfType<string>()
+            .Concat(Settings.Accounts.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(Connection.FromKey).OfType<Connection>().OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        if (keys.Select(k => k.Key).SequenceEqual(Connections.Select(c => c.Connection.Key))) return; // keep what is being typed
+        Connections.Clear();
+        foreach (var c in keys) Connections.Add(new ConnectionViewModel(this, c));
+        OnPropertyChanged(nameof(HasConnections));
+    }
+
+    public bool HasConnections => Connections.Count > 0;
+
     public decimal? ScanDepth
     {
         get => Settings.ScanDepth;
@@ -406,6 +465,13 @@ public partial class MainViewModel : ObservableObject
                     : new RepoViewModel(new GitRepo(p, _git), this) { IsFavourite = _favourites.Contains(p) });
             foreach (var r in _all) r.SetResult(RowState.Idle, "");
             await ReloadAllAsync();
+            using (var gate = new SemaphoreSlim(8))
+                await Task.WhenAll(_all.Select(async r =>
+                {
+                    await gate.WaitAsync();
+                    try { await r.LoadRemoteAsync(); } finally { gate.Release(); }
+                }));
+            UpdateConnections();
             StatusText = IsGitMissing ? GitInfo : $"{_all.Count} repositories";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -737,5 +803,22 @@ public partial class MainViewModel : ObservableObject
     {
         try { _launcher.Open(r.Path, app); }
         catch (Exception e) { r.SetResult(RowState.Failed, $"Could not open {app}: {e.Message}"); }
+    }
+}
+
+public partial class ConnectionViewModel(MainViewModel main, Connection connection) : ObservableObject
+{
+    public Connection Connection { get; } = connection;
+    public string Title => Connection.Title;
+    [ObservableProperty] private string _error = "";
+
+    public string User
+    {
+        get => main.Settings.Accounts.GetValueOrDefault(Connection.Key) ?? "";
+        set
+        {
+            Error = main.SetAccount(Connection, value) ?? "";
+            OnPropertyChanged();
+        }
     }
 }

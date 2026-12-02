@@ -74,7 +74,8 @@ public partial class MainWindow : Window
     private void OnPreferenceKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || sender is not TextBox box) return;
-        if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
+        if (box.DataContext is ConnectionViewModel c) c.User = box.Text ?? "";
+        else if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
         else _vm.PullRequestTargets = box.Text ?? "";
     }
 

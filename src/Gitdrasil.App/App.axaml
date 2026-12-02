@@ -17,6 +17,10 @@
           <SolidColorBrush x:Key="Danger" Color="#C0271D" />
           <SolidColorBrush x:Key="PrFill" Color="#6B3FC4" />
           <SolidColorBrush x:Key="PrText" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="GitHubFill" Color="#24292F" />
+          <SolidColorBrush x:Key="GitHubText" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="AzureFill" Color="#0B63C4" />
+          <SolidColorBrush x:Key="AzureText" Color="#FFFFFF" />
           <SolidColorBrush x:Key="Warn" Color="#8F5600" />
           <SolidColorBrush x:Key="Good" Color="#1B7A3D" />
         </ResourceDictionary>
@@ -30,6 +34,10 @@
           <SolidColorBrush x:Key="Danger" Color="#FF8A80" />
           <SolidColorBrush x:Key="PrFill" Color="#C9B2FF" />
           <SolidColorBrush x:Key="PrText" Color="#24104F" />
+          <SolidColorBrush x:Key="GitHubFill" Color="#E6EDF3" />
+          <SolidColorBrush x:Key="GitHubText" Color="#0D1117" />
+          <SolidColorBrush x:Key="AzureFill" Color="#7CB9FF" />
+          <SolidColorBrush x:Key="AzureText" Color="#06213F" />
           <SolidColorBrush x:Key="Warn" Color="#F0B45A" />
           <SolidColorBrush x:Key="Good" Color="#6CCB8B" />
         </ResourceDictionary>

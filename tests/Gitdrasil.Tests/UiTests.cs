@@ -359,6 +359,61 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task Expanding_shows_where_the_remote_lives() => Ui(async () =>
+    {
+        foreach (var (n, url) in new[] { ("gh", "https://github.com/o/gh.git"), ("az", "https://dev.azure.com/org/P/_git/az"), ("gl", "https://gitlab.example.com/g/gl") })
+            _s.Git(_s.Clone(n), "remote", "set-url", "origin", url);
+        _s.Git(_s.Clone("local"), "remote", "remove", "origin");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        foreach (var r in _vm.All) r.IsExpanded = true;
+        await Task.Delay(600); _w.UpdateLayout();
+        string Kind(string n) => Find<TextBlock>(t => t.Name == "RemoteKind" && t.DataContext == Row(n)).Single().Text!;
+        Assert.Equal(["Azure DevOps", "GitHub", "Other (gitlab.example.com)", "Local only"], new[] { "az", "gh", "gl", "local" }.Select(Kind));
+        Assert.Equal("org / P / az", Row("az").Remote.Detail);
+        Assert.Equal("Account: git decides", Row("az").AccountText);
+        Assert.Equal("", Row("local").AccountText);
+        Shot("remotes-light"); _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("remotes-dark");
+    });
+
+    [Fact]
+    public Task Account_per_connection_is_saved_and_used() => Ui(async () =>
+    {
+        _s.Git(_s.Clone("gh"), "remote", "set-url", "origin", "https://github.com/o/gh.git");
+        _s.Git(_s.Clone("az"), "remote", "set-url", "origin", "https://dev.azure.com/org/P/_git/az");
+        _s.Git(_s.Clone("az2"), "remote", "set-url", "origin", "https://org@dev.azure.com/org/Q/_git/az2");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Equal(["Azure DevOps · org", "GitHub"], _vm.Connections.Select(c => c.Title));
+
+        var azure = _vm.Connections[0];
+        azure.User = "has space";
+        Assert.Equal("No spaces or control characters", azure.Error);
+        Assert.Empty(new SettingsStore(_s.SettingsFile).Load().Accounts);
+
+        var calls = _prs.Calls;
+        azure.User = " me@work.example ";
+        Assert.Equal("", azure.Error);
+        Assert.Equal("me@work.example", new SettingsStore(_s.SettingsFile).Load().Accounts["azure:org"]);
+        Assert.Equal(("Signs in as me@work.example", "Signs in as me@work.example", "Account: git decides"),
+            (Row("az").AccountText, Row("az2").AccountText, Row("gh").AccountText));
+        await Task.Delay(300);
+        Assert.True(_prs.Calls > calls); // pull requests are checked again with the new account
+
+        // git really gets it: the setting is visible to commands run in the repository
+        var seen = await new GitRunner { ConfigOverrides = _vm.Git.ConfigOverrides }.RunAsync(Row("az").Path, ["config", "credential.azrepos:org/org.username"]);
+        Assert.Equal("me@work.example", seen.StdOut.Trim());
+
+        // kept after a restart, and still listed when no repository uses it any more
+        _w.Close();
+        foreach (var n in new[] { "az", "az2" }) Directory.Move(Row(n).Path, Path.Combine(Path.GetDirectoryName(_s.Work)!, "moved-" + n));
+        await Open(); await Idle();
+        Assert.Equal(["Azure DevOps · org", "GitHub"], _vm.Connections.Select(c => c.Title));
+        Assert.Equal("me@work.example", _vm.Connections[0].User);
+        Assert.Equal(["gh"], _vm.All.Select(r => r.Name));
+        _vm.Connections[0].User = "";
+        Assert.Empty(new SettingsStore(_s.SettingsFile).Load().Accounts);
+    });
+
+    [Fact]
     public Task Git_location_can_be_changed_and_detected_again() => Ui(async () =>
     {
         _s.Clone("repo");
