@@ -275,6 +275,30 @@ public sealed class UiTests : IDisposable
         Assert.Equal("On master. Pulled 1 commit", Row("a").Message);
     });
 
+    [Fact]
+    public Task Purge_on_everything_asks_first_then_deletes_gone_branches() => Ui(async () =>
+    {
+        var a = _s.Clone("a"); var b = _s.Clone("b");
+        foreach (var d in new[] { a, b }) _s.Git(d, "push", "-q", "origin", "--delete", "feature/a");
+        _s.Git(a, "branch", "-q", "--track", "feature/a2", "origin/feature/remote-only");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var button = _w.FindControl<Button>("PurgeButton")!;
+        Assert.Equal("Purge all 2", button.Content);
+
+        Click(button);
+        _w.OwnedWindows.Single().Close(false); await Idle();
+        Assert.Contains("feature/a", _s.Git(a, "branch"));
+
+        Row("a").IsSelected = true;
+        Assert.Equal("Purge 1 selected", button.Content);
+        Click(button); await Idle();
+        Assert.Equal(("Deleted 1: feature/a", RowState.Success), (Row("a").Message, Row("a").State));
+        Assert.DoesNotContain("feature/a", _s.Git(a, "branch").Split('\n').Select(l => l.Trim()));
+        Assert.Contains("feature/a2", _s.Git(a, "branch"));
+        Assert.Contains("feature/a", _s.Git(b, "branch")); // not selected, not touched
+        Assert.Equal("Purge: 1 succeeded", _vm.StatusText);
+    });
+
     private static PullRequest Pr(int n, string? head, string target = "develop") => new(n, "Title " + n, head, target, "https://example.invalid/" + n);
 
     [Fact]

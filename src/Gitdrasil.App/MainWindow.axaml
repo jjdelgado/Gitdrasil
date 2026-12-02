@@ -113,6 +113,8 @@
         <Button x:Name="FetchButton" Content="{Binding FetchLabel}" Command="{Binding FetchCommand}" />
         <Button x:Name="PullButton" Content="{Binding PullLabel}" Command="{Binding PullCommand}"
                 ToolTip.Tip="Fetch, then fast-forward the current branch" />
+        <Button x:Name="PurgeButton" Content="{Binding PurgeLabel}" Command="{Binding PurgeCommand}"
+                ToolTip.Tip="Fetch with prune, then delete local branches whose remote branch is gone. Unpushed work is kept." />
         <Button x:Name="MainButton" Classes="accent" Content="{Binding MainLabel}" Command="{Binding UpdateMainCommand}"
                 ToolTip.Tip="Checkout, fetch and pull" />
       </StackPanel>
