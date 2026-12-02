@@ -43,6 +43,92 @@ public sealed class FeatureTests : IDisposable
     public async Task Branch_names_are_validated(string name, bool ok) =>
         Assert.Equal(ok, await GitRepo.CheckBranchNameAsync(Sandbox.Runner, _s.Work, name) == null);
 
+    // ---- remotes and accounts ----
+
+    [Theory]
+    [InlineData("https://github.com/o/r.git", "GitHub", "o/r", "https://github.com")]
+    [InlineData("git@github.com:o/r.git", "GitHub", "o/r", "https://github.com")]
+    [InlineData("https://contoso@dev.azure.com/contoso/P/_git/r", "Azure DevOps", "contoso / P / r", "azure:contoso")]
+    [InlineData("git@ssh.dev.azure.com:v3/o/p/r", "Azure DevOps", "o / p / r", "azure:o")]
+    [InlineData("https://org.visualstudio.com/p/_git/r", "Azure DevOps", "org / p / r", "azure:org")]
+    [InlineData("https://gitlab.com/g/sub/r.git", "GitLab", "g/sub/r", "https://gitlab.com")]
+    [InlineData("https://gitlab.example.com/g/r.git", "GitLab", "g/r", "https://gitlab.example.com")]
+    [InlineData("https://me@bitbucket.org/team/r.git", "Bitbucket", "team/r", "https://bitbucket.org")]
+    [InlineData("git@bitbucket.org:team/r.git", "Bitbucket", "team/r", null)] // keys, not accounts
+    [InlineData("https://codeberg.org/o/r", "Gitea", "o/r", "https://codeberg.org")]
+    [InlineData("https://git.example.com:8443/r", "Other (git.example.com:8443)", "r", "https://git.example.com:8443")]
+    [InlineData("ssh://git@gitlab.example.com/g/r", "GitLab", "g/r", null)]
+    [InlineData("git@gitlab.example.com:g/r", "GitLab", "g/r", null)]
+    [InlineData("C:\\repos\\r", "Other (folder)", "C:\\repos\\r", null)]
+    [InlineData("", "Local only", "No remote", null)]
+    public void Remotes_are_recognised(string url, string title, string detail, string? connection)
+    {
+        var r = RemoteInfo.FromUrl(url);
+        Assert.Equal((title, detail, connection), (r.Title, r.Detail, r.Connection?.Key));
+    }
+
+    [Theory]
+    [InlineData("https://me@bitbucket.org/t/r.git", "me")]
+    [InlineData("https://contoso@dev.azure.com/contoso/P/_git/r", "")] // the organisation, not a person
+    [InlineData("https://dev.azure.com/contoso/P/_git/r", "")]
+    [InlineData("https://a%40b.example@git.example.com/r", "a@b.example")]
+    public void User_names_in_remote_urls_are_read(string url, string user) => Assert.Equal(user, RemoteInfo.FromUrl(url).User);
+
+    [Fact]
+    public async Task Known_accounts_come_from_git_settings_and_remote_urls()
+    {
+        var d = _s.Clone("r");
+        _s.Git(d, "config", "credential.https://git.example.com.username", "bob");
+        _s.Git(d, "config", "credential.azrepos:org/contoso.username", "carol@example.com");
+        _s.Git(d, "config", "credential.https://elsewhere.example.username", "dave");
+        Connection[] cs = [Connection.FromKey("https://git.example.com")!, Connection.FromKey("azure:contoso")!];
+        var found = await KnownAccounts.FindAsync(Sandbox.Runner, cs, [RemoteInfo.FromUrl("https://alice@git.example.com/r")], d);
+        Assert.Equal(["alice", "bob"], found["https://git.example.com"]);
+        Assert.Contains("carol@example.com", found["azure:contoso"]);
+        Assert.DoesNotContain(found.Values, v => v.Contains("dave"));
+    }
+
+    [Fact]
+    public void Passwords_in_remote_urls_are_never_shown() =>
+        Assert.Equal("https://me@git.example.com/r", RemoteInfo.FromUrl("https://me:s3cret@git.example.com/r").SafeUrl);
+
+    [Theory]
+    [InlineData("azure:contoso", "credential.azrepos:org/contoso.username", "Azure DevOps · contoso")]
+    [InlineData("https://github.com", "credential.https://github.com.username", "GitHub")]
+    [InlineData("https://gitlab.example.com", "credential.https://gitlab.example.com.username", "GitLab · gitlab.example.com")]
+    [InlineData("https://bitbucket.org", "credential.https://bitbucket.org.username", "Bitbucket")]
+    [InlineData("https://git.example.com:8443", "credential.https://git.example.com:8443.username", "git.example.com:8443")]
+    public void Connections_map_to_the_credential_setting(string key, string config, string title)
+    {
+        var c = Connection.FromKey(key)!;
+        Assert.Equal((config, title), (c.ConfigKey, c.Title));
+    }
+
+    [Theory]
+    [InlineData("core.sshCommand")]                // any other setting could run commands
+    [InlineData("https://h.example/x")]
+    [InlineData("https://u@h.example")]
+    [InlineData("azure:a/b")]
+    [InlineData("azure:a b")]
+    [InlineData("azure:")]
+    [InlineData("https://h.example\"x")]
+    public void Preferences_cannot_name_other_settings(string key) => Assert.Null(Connection.FromKey(key));
+
+    [Fact]
+    public async Task Chosen_account_reaches_the_credential_helper()
+    {
+        var d = _s.Clone("r");
+        _s.Git(d, "config", "--add", "credential.helper", "");
+        // Answers with the user name git asked about, so the test can see which account was requested.
+        _s.Git(d, "config", "--add", "credential.helper", "!f() { while read l; do case \"$l\" in username=*) echo \"password=for-${l#username=}\";; esac; done; }; f");
+        var git = new GitRunner { ConfigOverrides = [KeyValuePair.Create("credential.https://example.com.username", "alice")] };
+        var q = "protocol=https\nhost=example.com\npath=o/r\n\n";
+        var r = await git.RunAsync(d, ["credential", "fill"], input: q);
+        Assert.Contains("password=for-alice", r.StdOut);
+        r = await new GitRunner().RunAsync(d, ["credential", "fill"], input: q);
+        Assert.False(r.Ok); // without a choice, git has no user name and cannot ask here
+    }
+
     // ---- git location ----
 
     [Fact]

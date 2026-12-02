@@ -62,11 +62,16 @@ public sealed class UiTests : IDisposable
 
     private async Task Open()
     {
-        _vm = new MainViewModel(new SettingsStore(_s.SettingsFile), _launcher, new GitRunner(), UseRealPrs ? new PullRequestClient() : _prs);
+        _vm = new MainViewModel(new SettingsStore(_s.SettingsFile), _launcher, new GitRunner(), UseRealPrs ? new PullRequestClient() : _prs,
+            UseRealPrs ? null : FakeAccounts);
         _w = new MainWindow(_vm) { Width = 1280, Height = 800 };
         _w.Show();
         await Idle();
     }
+
+    /// <summary>Accounts offered in the lists, instead of the real ones on this machine.</summary>
+    private static Task<Dictionary<string, SortedSet<string>>> FakeAccounts(GitRunner git, IReadOnlyCollection<Connection> cs, IEnumerable<RemoteInfo> remotes) =>
+        Task.FromResult(cs.ToDictionary(c => c.Key, c => new SortedSet<string>(c.IsAzure ? ["bob@example.com", "alice@example.com"] : ["octo"])));
 
     private async Task Idle()
     {
@@ -356,6 +361,115 @@ public sealed class UiTests : IDisposable
         Row("repo").OpenConsoleCommand.Execute(null); // context menu still offers a console
         Assert.Equal(["Folder", "Git Bash"], _launcher.Apps);
         Assert.Equal("Folder", new SettingsStore(_s.SettingsFile).Load().Console);
+    });
+
+    [Fact]
+    public Task Expanding_shows_where_the_remote_lives() => Ui(async () =>
+    {
+        foreach (var (n, url) in new[] { ("gh", "https://github.com/o/gh.git"), ("az", "https://dev.azure.com/org/P/_git/az"),
+                     ("gl", "https://gitlab.example.com/g/gl"), ("bb", "https://bitbucket.org/t/bb.git"), ("ot", "https://git.example.com/ot") })
+            _s.Git(_s.Clone(n), "remote", "set-url", "origin", url);
+        _s.Git(_s.Clone("local"), "remote", "remove", "origin");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        foreach (var r in _vm.All) r.IsExpanded = true;
+        await Task.Delay(600); _w.UpdateLayout();
+        string Kind(string n) => Find<TextBlock>(t => t.Name == "RemoteKind" && t.DataContext == Row(n)).Single().Text!;
+        Assert.Equal(["Azure DevOps", "Bitbucket", "GitHub", "GitLab", "Other (git.example.com)", "Local only"],
+            new[] { "az", "bb", "gh", "gl", "ot", "local" }.Select(Kind));
+        Assert.Equal((true, false), (Row("gl").IsGitLab, Row("gl").IsOtherRemote));
+        Assert.True(Row("ot").IsOtherRemote);
+        Assert.Equal("org / P / az", Row("az").Remote.Detail);
+        Assert.Equal("Account: git decides", Row("az").AccountText);
+        Assert.Equal("", Row("local").AccountText);
+        Shot("remotes-light"); _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("remotes-dark");
+    });
+
+    [Fact]
+    public Task Account_per_connection_is_saved_and_used() => Ui(async () =>
+    {
+        _s.Git(_s.Clone("gh"), "remote", "set-url", "origin", "https://github.com/o/gh.git");
+        _s.Git(_s.Clone("az"), "remote", "set-url", "origin", "https://dev.azure.com/org/P/_git/az");
+        _s.Git(_s.Clone("az2"), "remote", "set-url", "origin", "https://org@dev.azure.com/org/Q/_git/az2");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Equal(["Azure DevOps · org", "GitHub"], _vm.Connections.Select(c => c.Title));
+
+        var azure = _vm.Connections[0];
+        Assert.Equal([ConnectionViewModel.GitDecides, "alice@example.com", "bob@example.com", ConnectionViewModel.OtherAccount], azure.Choices);
+        Assert.Equal(ConnectionViewModel.GitDecides, azure.Selected);
+        azure.User = "has space";
+        Assert.Equal("No spaces or control characters", azure.Error);
+        Assert.Empty(new SettingsStore(_s.SettingsFile).Load().Accounts);
+
+        var calls = _prs.Calls;
+        azure.User = " me@work.example ";
+        Assert.Equal("", azure.Error);
+        Assert.Equal("me@work.example", new SettingsStore(_s.SettingsFile).Load().Accounts["azure:org"]);
+        Assert.Equal(("Signs in as me@work.example", "Signs in as me@work.example", "Account: git decides"),
+            (Row("az").AccountText, Row("az2").AccountText, Row("gh").AccountText));
+        await Task.Delay(300);
+        Assert.True(_prs.Calls > calls); // pull requests are checked again with the new account
+
+        // git really gets it: the setting is visible to commands run in the repository
+        var seen = await new GitRunner { ConfigOverrides = _vm.Git.ConfigOverrides }.RunAsync(Row("az").Path, ["config", "credential.azrepos:org/org.username"]);
+        Assert.Equal("me@work.example", seen.StdOut.Trim());
+
+        // kept after a restart, and still listed when no repository uses it any more
+        _w.Close();
+        foreach (var n in new[] { "az", "az2" }) Directory.Move(Row(n).Path, Path.Combine(Path.GetDirectoryName(_s.Work)!, "moved-" + n));
+        await Open(); await Idle();
+        Assert.Equal(["Azure DevOps · org", "GitHub"], _vm.Connections.Select(c => c.Title));
+        Assert.Equal("me@work.example", _vm.Connections[0].User);
+        Assert.Equal(["gh"], _vm.All.Select(r => r.Name));
+        _vm.Connections[0].User = "";
+        Assert.Empty(new SettingsStore(_s.SettingsFile).Load().Accounts);
+    });
+
+    [Fact]
+    public Task Accounts_are_picked_from_a_list() => Ui(async () =>
+    {
+        _s.Git(_s.Clone("az"), "remote", "set-url", "origin", "https://dev.azure.com/org/P/_git/az");
+        _s.Git(_s.Clone("bb"), "remote", "set-url", "origin", "https://bitbucket.org/t/bb.git");
+        _vm.RefreshCommand.Execute(null); await Idle(); await Task.Delay(200);
+        Assert.Equal(["Azure DevOps · org", "Bitbucket"], _vm.Connections.Select(c => c.Title));
+
+        var prefs = Find<Button>(b => b.Content as string == "Preferences").Single();
+        Click(prefs); await Task.Delay(300); Dispatcher.UIThread.RunJobs();
+        var content = (Control)((Avalonia.Controls.Flyout)prefs.Flyout!).Content!;
+        var lists = content.GetVisualDescendants().OfType<ComboBox>().Where(c => c.Name == "AccountChoice").ToList();
+        Assert.Equal(2, lists.Count);
+        Assert.Equal(ConnectionViewModel.GitDecides, lists[0].SelectedItem);
+
+        // a listed account
+        lists[0].SelectedItem = "alice@example.com"; Dispatcher.UIThread.RunJobs();
+        Assert.Equal("alice@example.com", new SettingsStore(_s.SettingsFile).Load().Accounts["azure:org"]);
+        Assert.Equal("Signs in as alice@example.com", Row("az").AccountText);
+
+        // another one, typed
+        var bitbucket = _vm.Connections[1];
+        lists[1].SelectedItem = ConnectionViewModel.OtherAccount; Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        var box = content.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "AccountBox" && t.DataContext == bitbucket);
+        Assert.True(box.IsEffectivelyVisible);
+        Assert.False(new SettingsStore(_s.SettingsFile).Load().Accounts.ContainsKey("https://bitbucket.org")); // nothing yet
+        box.Text = "has space"; box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Equal("No spaces or control characters", bitbucket.Error);
+        Assert.True(bitbucket.IsTyping);
+        box.Text = "team-bot"; box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        Assert.Equal(("", false, "team-bot"), (bitbucket.Error, bitbucket.IsTyping, lists[1].SelectedItem));
+        Assert.Contains("team-bot", bitbucket.Choices);
+        Assert.Equal("team-bot", new SettingsStore(_s.SettingsFile).Load().Accounts["https://bitbucket.org"]);
+        Shot("accounts");
+
+        // Escape leaves the choice as it was
+        lists[1].SelectedItem = ConnectionViewModel.OtherAccount; Dispatcher.UIThread.RunJobs();
+        box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("team-bot", lists[1].SelectedItem);
+
+        // back to git decides
+        lists[0].SelectedItem = ConnectionViewModel.GitDecides; Dispatcher.UIThread.RunJobs();
+        Assert.False(new SettingsStore(_s.SettingsFile).Load().Accounts.ContainsKey("azure:org"));
+        Assert.Equal("Account: git decides", Row("az").AccountText);
     });
 
     [Fact]

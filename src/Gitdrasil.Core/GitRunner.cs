@@ -30,6 +30,9 @@ public sealed class GitRunner
     /// <summary>Full path of git, or null when it could not be found.</summary>
     public string? Executable { get; set; } = GitLocator.Detect();
 
+    /// <summary>Settings passed to every git command as -c key=value, e.g. the account per connection.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> ConfigOverrides { get; set; } = [];
+
     /// <param name="interactive">Whether the credential helper may show a sign-in window.</param>
     /// <param name="ct">Kills git. Only pass one to commands that do not write to the working tree.</param>
     public async Task<GitResult> RunAsync(string dir, IEnumerable<string> args, bool interactive = false,
@@ -48,6 +51,7 @@ public sealed class GitRunner
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        foreach (var (k, v) in ConfigOverrides) { psi.ArgumentList.Add("-c"); psi.ArgumentList.Add($"{k}={v}"); }
         foreach (var a in args) psi.ArgumentList.Add(a);
 
         // Never inherit a repository from whoever launched the app.

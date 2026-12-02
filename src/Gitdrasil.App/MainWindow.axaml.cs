@@ -78,6 +78,18 @@ public partial class MainWindow : Window
         else _vm.PullRequestTargets = box.Text ?? "";
     }
 
+    private void OnAccountKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: ConnectionViewModel c } box) return;
+        if (e.Key == Key.Enter) { c.Typed = box.Text ?? ""; c.ApplyTyped(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { c.CancelTyping(); e.Handled = true; }
+    }
+
+    private void OnAccountLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: ConnectionViewModel { IsTyping: true } c } && c.Typed.Trim() != "") c.ApplyTyped();
+    }
+
     private void OnFolderKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && _vm.RefreshCommand.CanExecute(null)) _vm.RefreshCommand.Execute(null);
