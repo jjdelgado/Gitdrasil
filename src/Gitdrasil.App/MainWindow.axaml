@@ -27,7 +27,11 @@
     </Style>
     <Style Selector="Border.remote.github"><Setter Property="Background" Value="{DynamicResource GitHubFill}" /></Style>
     <Style Selector="Border.remote.azure"><Setter Property="Background" Value="{DynamicResource AzureFill}" /></Style>
+    <Style Selector="Border.remote.gitlab"><Setter Property="Background" Value="{DynamicResource GitLabFill}" /></Style>
+    <Style Selector="Border.remote.bitbucket"><Setter Property="Background" Value="{DynamicResource BitbucketFill}" /></Style>
     <Style Selector="Border.remote.other"><Setter Property="Background" Value="{DynamicResource Line}" /></Style>
+    <Style Selector="Border.remote.gitlab > TextBlock"><Setter Property="Foreground" Value="{DynamicResource GitLabText}" /></Style>
+    <Style Selector="Border.remote.bitbucket > TextBlock"><Setter Property="Foreground" Value="{DynamicResource BitbucketText}" /></Style>
     <Style Selector="Border.remote.github > TextBlock"><Setter Property="Foreground" Value="{DynamicResource GitHubText}" /></Style>
     <Style Selector="Border.remote.azure > TextBlock"><Setter Property="Foreground" Value="{DynamicResource AzureText}" /></Style>
     <Style Selector="Border.branch:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
@@ -64,15 +68,17 @@
               <TextBox x:Name="PrTargetsBox" Text="{Binding PullRequestTargets, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown" />
               <TextBlock Text="Sign in as" Margin="0,6,0,0" FontWeight="SemiBold" />
               <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                         Text="Used by Gitdrasil only. Empty: git decides, and asks when it has no default account." />
+                         Text="Used by Gitdrasil only. Git decides: git's own default account, or it asks." />
               <TextBlock Classes="muted" FontSize="12" IsVisible="{Binding !HasConnections}" Text="Refresh to list your repositories' connections." />
               <ItemsControl x:Name="AccountsList" ItemsSource="{Binding Connections}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:ConnectionViewModel">
                     <StackPanel Margin="0,4,0,0" Spacing="2">
                       <TextBlock Text="{Binding Title}" FontSize="12.5" />
-                      <TextBox Text="{Binding User, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
-                               PlaceholderText="Git decides" />
+                      <ComboBox x:Name="AccountChoice" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}"
+                                HorizontalAlignment="Stretch" />
+                      <TextBox x:Name="AccountBox" Text="{Binding Typed}" IsVisible="{Binding IsTyping}" KeyDown="OnAccountKeyDown"
+                               LostFocus="OnAccountLostFocus" PlaceholderText="User name or email, then Enter" />
                       <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12"
                                  IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
@@ -206,6 +212,7 @@
                               <!-- Where the remote lives -->
                               <WrapPanel Margin="8,0,0,8" ItemSpacing="10" ToolTip.Tip="{Binding Remote.SafeUrl}">
                                 <Border Classes="remote" Classes.github="{Binding IsGitHub}" Classes.azure="{Binding IsAzure}"
+                                        Classes.gitlab="{Binding IsGitLab}" Classes.bitbucket="{Binding IsBitbucket}"
                                         Classes.other="{Binding IsOtherRemote}" CornerRadius="4" Padding="8,1">
                                   <TextBlock x:Name="RemoteKind" Text="{Binding Remote.Title}" FontSize="12" FontWeight="SemiBold" />
                                 </Border>

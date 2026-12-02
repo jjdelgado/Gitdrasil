@@ -112,7 +112,7 @@ public sealed class PullRequestClient : IPullRequestSource
         {
             var url = await repo.GetRemoteUrlAsync().ConfigureAwait(false);
             if (url == "") return new([]); // local-only repository
-            if (RemoteRepo.Parse(url) is not { } remote) return new([], "Only GitHub and Azure DevOps are supported");
+            if (RemoteRepo.Parse(url) is not { } remote) return new([]); // no pull request lookup for this service yet
             var cred = await _signIns.GetOrAdd(remote.AccountKey,
                 _ => new(() => _credentials(repo, remote.CredentialQuery, CancellationToken.None))).Value.WaitAsync(ct).ConfigureAwait(false);
             if (cred == null) return new([], "Sign-in needed. Fetch this repository to sign in");

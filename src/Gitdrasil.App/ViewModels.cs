@@ -125,14 +125,18 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         if (IsExpanded) await LoadBranchesAsync();
     }
 
-    public bool IsGitHub => Remote.Kind == RemoteKind.GitHub;
-    public bool IsAzure => Remote.Kind == RemoteKind.AzureDevOps;
-    public bool IsOtherRemote => Remote.Kind is RemoteKind.Other or RemoteKind.None;
+    public bool IsGitHub => Remote.Provider == HostingProvider.GitHub;
+    public bool IsAzure => Remote.Provider == HostingProvider.AzureDevOps;
+    public bool IsGitLab => Remote.Provider == HostingProvider.GitLab;
+    public bool IsBitbucket => Remote.Provider == HostingProvider.Bitbucket;
+    public bool IsOtherRemote => !(IsGitHub || IsAzure || IsGitLab || IsBitbucket);
 
     partial void OnRemoteChanged(RemoteInfo value)
     {
         OnPropertyChanged(nameof(IsGitHub));
         OnPropertyChanged(nameof(IsAzure));
+        OnPropertyChanged(nameof(IsGitLab));
+        OnPropertyChanged(nameof(IsBitbucket));
         OnPropertyChanged(nameof(IsOtherRemote));
         ShowAccount();
     }
@@ -305,9 +309,17 @@ public partial class MainViewModel : ObservableObject
         return new MainViewModel(new SettingsStore(SettingsStore.DefaultFile), new ConsoleLauncher(git), git, new PullRequestClient());
     }
 
-    public MainViewModel(SettingsStore store, IConsoleLauncher launcher, GitRunner git, IPullRequestSource prSource)
+    /// <summary>Finds the accounts to offer per connection. Tests replace it to stay away from the real ones.</summary>
+    public delegate Task<Dictionary<string, SortedSet<string>>> AccountFinder(GitRunner git, IReadOnlyCollection<Connection> connections,
+        IEnumerable<RemoteInfo> remotes);
+
+    private readonly AccountFinder _findAccounts;
+
+    public MainViewModel(SettingsStore store, IConsoleLauncher launcher, GitRunner git, IPullRequestSource prSource,
+        AccountFinder? findAccounts = null)
     {
         (_store, _launcher, _git, _prSource) = (store, launcher, git, prSource);
+        _findAccounts = findAccounts ?? ((g, c, r) => KnownAccounts.FindAsync(g, c, r));
         Settings = store.Load();
         ApplyGitPath();
         ApplyAccounts();
@@ -393,6 +405,23 @@ public partial class MainViewModel : ObservableObject
         return null;
     }
 
+    /// <summary>Fills each connection's list with the accounts git and the credential manager already know.</summary>
+    public async Task FindAccountsAsync()
+    {
+        var connections = Connections.ToList();
+        if (connections.Count == 0 || _git.Executable == null) return;
+        try
+        {
+            var found = await _findAccounts(_git, [.. connections.Select(c => c.Connection)], [.. _all.Select(r => r.Remote)]);
+            foreach (var c in connections)
+                if (found.TryGetValue(c.Connection.Key, out var users)) c.SetKnown(users);
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            // The list stays as it is; the account can still be typed.
+        }
+    }
+
     private void ApplyAccounts() => _git.ConfigOverrides =
     [
         .. Settings.Accounts.Where(a => RemoteInfo.IsValidUser(a.Value))
@@ -400,15 +429,17 @@ public partial class MainViewModel : ObservableObject
             .Select(a => KeyValuePair.Create(a.Item1!.ConfigKey, a.Value)),
     ];
 
-    private void UpdateConnections()
+    private bool UpdateConnections()
     {
         var keys = _all.Select(r => r.Remote.Connection?.Key).OfType<string>()
             .Concat(Settings.Accounts.Keys).Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(Connection.FromKey).OfType<Connection>().OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
-        if (keys.Select(k => k.Key).SequenceEqual(Connections.Select(c => c.Connection.Key))) return; // keep what is being typed
+        if (keys.Select(k => k.Key).SequenceEqual(Connections.Select(c => c.Connection.Key))) return false; // keep what is being typed
         Connections.Clear();
         foreach (var c in keys) Connections.Add(new ConnectionViewModel(this, c));
         OnPropertyChanged(nameof(HasConnections));
+        _ = FindAccountsAsync();
+        return true;
     }
 
     public bool HasConnections => Connections.Count > 0;
@@ -471,7 +502,7 @@ public partial class MainViewModel : ObservableObject
                     await gate.WaitAsync();
                     try { await r.LoadRemoteAsync(); } finally { gate.Release(); }
                 }));
-            UpdateConnections();
+            if (!UpdateConnections()) _ = FindAccountsAsync(); // accounts may have been added since
             StatusText = IsGitMissing ? GitInfo : $"{_all.Count} repositories";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
@@ -806,19 +837,86 @@ public partial class MainViewModel : ObservableObject
     }
 }
 
-public partial class ConnectionViewModel(MainViewModel main, Connection connection) : ObservableObject
+/// <summary>One connection in the preferences: a list of accounts, starting with "Git decides".</summary>
+public partial class ConnectionViewModel : ObservableObject
 {
-    public Connection Connection { get; } = connection;
-    public string Title => Connection.Title;
-    [ObservableProperty] private string _error = "";
+    // Both contain a space, so they cannot be confused with a user name.
+    public const string GitDecides = "Git decides";
+    public const string OtherAccount = "Other account…";
 
+    private readonly MainViewModel _main;
+    private SortedSet<string> _known = new(StringComparer.OrdinalIgnoreCase);
+
+    public ConnectionViewModel(MainViewModel main, Connection connection)
+    {
+        (_main, Connection) = (main, connection);
+        UpdateChoices();
+    }
+
+    public Connection Connection { get; }
+    public string Title => Connection.Title;
+    public System.Collections.ObjectModel.ObservableCollection<string> Choices { get; } = [];
+
+    [ObservableProperty] private string _error = "";
+    [ObservableProperty] private bool _isTyping;
+    [ObservableProperty] private string _typed = "";
+
+    /// <summary>The saved account; empty when git decides.</summary>
     public string User
     {
-        get => main.Settings.Accounts.GetValueOrDefault(Connection.Key) ?? "";
+        get => _main.Settings.Accounts.GetValueOrDefault(Connection.Key) ?? "";
         set
         {
-            Error = main.SetAccount(Connection, value) ?? "";
+            Error = _main.SetAccount(Connection, value) ?? "";
+            if (Error == "") IsTyping = false;
+            UpdateChoices();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(Selected));
         }
+    }
+
+    /// <summary>The item shown in the list. Picking "Other account…" opens a box to type one.</summary>
+    public string? Selected
+    {
+        get => IsTyping ? OtherAccount : User == "" ? GitDecides : User;
+        set
+        {
+            if (value is null || value == Selected) return;
+            if (value == OtherAccount) { (Typed, Error, IsTyping) = ("", "", true); OnPropertyChanged(); return; }
+            IsTyping = false;
+            User = value == GitDecides ? "" : value;
+        }
+    }
+
+    /// <summary>Applies what was typed in the "Other account…" box.</summary>
+    public void ApplyTyped()
+    {
+        if (Typed.Trim() == "") { CancelTyping(); return; }
+        User = Typed;
+    }
+
+    public void CancelTyping()
+    {
+        (IsTyping, Error) = (false, "");
+        OnPropertyChanged(nameof(Selected));
+    }
+
+    public void SetKnown(IEnumerable<string> users)
+    {
+        _known = new(users, StringComparer.OrdinalIgnoreCase);
+        UpdateChoices();
+    }
+
+    private void UpdateChoices()
+    {
+        var users = new SortedSet<string>(_known, StringComparer.OrdinalIgnoreCase);
+        if (User != "") users.Add(User);
+        string[] wanted = [GitDecides, .. users, OtherAccount];
+        if (wanted.SequenceEqual(Choices)) return;
+        // Change the list in place, so the item shown does not flicker to empty.
+        for (var i = Choices.Count - 1; i >= 0; i--) if (!wanted.Contains(Choices[i])) Choices.RemoveAt(i);
+        for (var i = 0; i < wanted.Length; i++)
+            if (i >= Choices.Count || Choices[i] != wanted[i]) Choices.Insert(i, wanted[i]);
+        OnPropertyChanged(nameof(Selected));
     }
 }

@@ -25,6 +25,11 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Bulk operations suppress sign-in windows, then retry the repositories that need one, asking once per account.
 - Pull requests are read from GitHub and Azure DevOps with the sign-in saved in git's credential helper. It is requested
   without prompting, kept in memory only, and sent only to the provider it belongs to, over HTTPS.
+- Expanding a repository shows where it lives: GitHub, Azure DevOps, GitLab, Bitbucket, Gitea, or another host.
+  Self-hosted servers named like `gitlab.example.com` are recognised; more services are one line in `HostingProvider`.
+- Preferences › Sign in as picks the account per connection (Azure DevOps organisation or https host). The list starts
+  with *Git decides*, then accounts already known from git settings, Git Credential Manager and remote URLs, then
+  *Other account…* to type one. Only Gitdrasil's own git commands use the choice; git's settings are not changed.
 - Git is detected. Preferences accepts another executable or installation folder; a wrong one is reported, not ignored.
 - Cancel stops fetches at once but lets a running checkout or merge finish.
 

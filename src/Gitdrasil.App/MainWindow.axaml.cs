@@ -74,9 +74,20 @@ public partial class MainWindow : Window
     private void OnPreferenceKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || sender is not TextBox box) return;
-        if (box.DataContext is ConnectionViewModel c) c.User = box.Text ?? "";
-        else if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
+        if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
         else _vm.PullRequestTargets = box.Text ?? "";
+    }
+
+    private void OnAccountKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: ConnectionViewModel c } box) return;
+        if (e.Key == Key.Enter) { c.Typed = box.Text ?? ""; c.ApplyTyped(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { c.CancelTyping(); e.Handled = true; }
+    }
+
+    private void OnAccountLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { DataContext: ConnectionViewModel { IsTyping: true } c } && c.Typed.Trim() != "") c.ApplyTyped();
     }
 
     private void OnFolderKeyDown(object? sender, KeyEventArgs e)
