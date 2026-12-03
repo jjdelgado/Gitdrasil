@@ -48,13 +48,12 @@
 
   <DockPanel>
     <!-- Folder, refresh, preferences -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="16,12,16,8">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,12,16,8">
       <TextBox x:Name="FolderBox" Text="{Binding Folder}" KeyDown="OnFolderKeyDown" IsEnabled="{Binding IsIdle}"
                PlaceholderText="Folder with your repositories" />
       <Button Grid.Column="1" Margin="8,0,0,0" Content="Browse…" Click="OnBrowse" IsEnabled="{Binding IsIdle}" />
       <Button Grid.Column="2" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="F5" />
-      <Button Grid.Column="3" Margin="8,0,0,0" Content="Light / Dark" Click="OnToggleTheme" />
-      <Button Grid.Column="4" Margin="8,0,0,0" Content="Preferences">
+      <Button Grid.Column="3" Margin="8,0,0,0" Content="Preferences">
         <Button.Flyout>
           <Flyout Placement="BottomEdgeAlignedRight">
             <ScrollViewer MaxHeight="600"><StackPanel Width="330" Spacing="6" Margin="4,4,16,4">
