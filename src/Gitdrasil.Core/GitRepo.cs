@@ -197,6 +197,66 @@ public sealed class GitRepo(string path, GitRunner git)
         return pull.Outcome == Outcome.Success ? OpResult.Ok($"On {target.LocalName}. {pull.Message}") : pull;
     }
 
+    /// <summary>
+    /// Fetches with prune, then deletes local branches whose remote branch is gone. Never loses work: a branch is
+    /// deleted only when all its commits are on a remote branch, or were on its own remote branch before the prune
+    /// (it was fully pushed, then merged and deleted, e.g. by a squash merge). The checked-out branch and main
+    /// branches are kept.
+    /// </summary>
+    public async Task<OpResult> PurgeAsync(IReadOnlyList<string> mainNames, bool interactive = false, CancellationToken ct = default)
+    {
+        // What was fully pushed, while the remote-tracking branches still exist.
+        var pushed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (name, upstream, _) in await TrackingBranchesAsync().ConfigureAwait(false))
+            if (upstream.StartsWith("refs/remotes/")
+                && (await Git("merge-base", "--is-ancestor", "refs/heads/" + name, upstream).ConfigureAwait(false)).Ok)
+                pushed.Add(name);
+
+        var fetch = await Fetch(interactive, ct, "--all", "--prune").ConfigureAwait(false);
+        if (!fetch.Ok) return OpResult.Fail(fetch);
+
+        var current = (await Git("symbolic-ref", "--quiet", "--short", "HEAD").ConfigureAwait(false)).StdOut.Trim();
+        var deleted = new List<string>();
+        var kept = new List<string>();
+        foreach (var (name, _, track) in await TrackingBranchesAsync().ConfigureAwait(false))
+        {
+            if (track != "[gone]") continue;
+            if (name == current) { kept.Add($"{name} (checked out)"); continue; }
+            if (mainNames.Contains(name)) { kept.Add($"{name} (main branch)"); continue; }
+            if (!pushed.Contains(name))
+            {
+                var only = (await Git("rev-list", "--count", "refs/heads/" + name, "--not", "--remotes").ConfigureAwait(false)).StdOut.Trim();
+                if (only != "0")
+                {
+                    kept.Add($"{name} ({only} commit{(only == "1" ? "" : "s")} not on the remote)");
+                    continue;
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            var d = await Git("branch", "-D", name).ConfigureAwait(false);
+            if (d.Ok) deleted.Add(name); else kept.Add($"{name} ({d.Message.Trim()})");
+        }
+
+        var message = string.Join("\n", new[]
+        {
+            deleted.Count > 0 ? $"Deleted {deleted.Count}: {string.Join(", ", deleted)}" : "",
+            kept.Count > 0 ? $"Kept {kept.Count}: {string.Join(", ", kept)}" : "",
+        }.Where(s => s != ""));
+        return kept.Count > 0 ? OpResult.Skip(message)
+            : deleted.Count > 0 ? OpResult.Ok(message)
+            : OpResult.Ok("No branches to purge");
+    }
+
+    /// <summary>Local branches with an upstream: name, upstream ref, and "[gone]" when the remote branch no longer exists.</summary>
+    private async Task<List<(string Name, string Upstream, string Track)>> TrackingBranchesAsync()
+    {
+        var r = await Git("for-each-ref", "--format=%(refname)%09%(upstream)%09%(upstream:track)", "refs/heads").ConfigureAwait(false);
+        if (!r.Ok) throw new InvalidOperationException(r.Message);
+        return [.. r.StdOut.Split('\n').Select(l => l.TrimEnd('\r').Split('\t'))
+            .Where(p => p.Length == 3 && p[1] != "" && p[0].StartsWith("refs/heads/"))
+            .Select(p => (p[0][11..], p[1], p[2]))];
+    }
+
     /// <summary>Identifies the account a sign-in is for (host plus organisation), so one prompt covers many repos.</summary>
     public async Task<string> GetSignInKeyAsync()
     {

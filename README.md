@@ -20,6 +20,9 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 ## Behaviour worth knowing
 
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
+- Purge fetches with prune, then deletes local branches whose remote branch is gone. It keeps the checked-out branch,
+  main branches, and any branch with commits that are on no remote, unless they were fully pushed before the prune
+  (the usual squash-merge-and-delete). Kept branches are listed on the row, which is marked skipped.
 - Update master skips a repository that has uncommitted changes on another branch, a merge/rebase in progress,
   or detached commits that are on no branch. Untracked files do not block it.
 - Bulk operations suppress sign-in windows, then retry the repositories that need one, asking once per account.

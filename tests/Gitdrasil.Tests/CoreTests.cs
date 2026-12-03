@@ -198,4 +198,59 @@ public sealed class CoreTests : IDisposable
         Assert.DoesNotContain("solo", first.Keys);
         Assert.Equal(first["c"], p.Assign(["a", "a", "b", "b", "c", "c"])["c"]);
     }
+
+    // ---- purge ----
+
+    /// <summary>A second clone of the same server, standing in for someone who deletes branches there.</summary>
+    private string Other(string d)
+    {
+        var other = Path.Combine(Path.GetDirectoryName(_s.Work)!, "other-" + Path.GetFileName(d));
+        _s.Git(d, "clone", "-q", _s.Git(d, "remote", "get-url", "origin"), other);
+        return other;
+    }
+
+    private void PushNew(string d, string branch)
+    {
+        _s.Git(d, "checkout", "-qb", branch, "master");
+        _s.Commit(d, branch.Replace('/', '-') + ".txt", branch);
+        _s.Git(d, "push", "-q", "-u", "origin", branch);
+        _s.Git(d, "checkout", "-q", "master");
+    }
+
+    [Fact]
+    public async Task Purge_deletes_branches_whose_remote_branch_is_gone_and_keeps_unpushed_work()
+    {
+        var d = _s.Clone("r");
+        PushNew(d, "feature/squashed");   // fully pushed, then merged and deleted on the server
+        PushNew(d, "feature/unpushed");   // pushed, then more work that was never pushed; the server deletes the pushed part too
+        _s.Git(d, "checkout", "-q", "feature/unpushed"); _s.Commit(d, "more.txt", "more"); _s.Git(d, "checkout", "-q", "master");
+        _s.Git(d, "branch", "local-only");
+        var other = Other(d);
+        foreach (var b in new[] { "feature/a", "feature/squashed", "feature/unpushed" }) _s.Git(other, "push", "-q", "origin", "--delete", b);
+
+        var r = await _s.Repo(d).PurgeAsync(Main);
+
+        Assert.Equal(OpResult.Skip("Deleted 2: feature/a, feature/squashed\nKept 1: feature/unpushed (2 commits not on the remote)"), r);
+        var left = _s.Git(d, "for-each-ref", "--format=%(refname:short)", "refs/heads").Split('\n');
+        Assert.Equal(["feature/unpushed", "local-only", "master"], left);
+        Assert.Equal(OpResult.Skip("Kept 1: feature/unpushed (2 commits not on the remote)"), await _s.Repo(d).PurgeAsync(Main));
+    }
+
+    [Fact]
+    public async Task Purge_keeps_the_checked_out_branch_and_main_branches()
+    {
+        var d = _s.Clone("r");
+        _s.Git(d, "checkout", "-q", "feature/a");
+        var other = Other(d);
+        _s.Git(other, "push", "-q", "origin", "HEAD:refs/heads/develop");
+        _s.Git(other, "push", "-q", "origin", "--delete", "feature/a");
+        _s.Git(d, "fetch", "-q");
+        _s.Git(d, "branch", "-q", "--track", "develop", "origin/develop");
+        _s.Git(other, "push", "-q", "origin", "--delete", "develop");
+        Assert.Equal(OpResult.Skip("Kept 2: develop (main branch), feature/a (checked out)"), await _s.Repo(d).PurgeAsync(["develop"]));
+    }
+
+    [Fact]
+    public async Task Purge_with_nothing_gone_says_so() =>
+        Assert.Equal(OpResult.Ok("No branches to purge"), await _s.Repo(_s.Clone("r")).PurgeAsync(Main));
 }

@@ -53,9 +53,6 @@ public partial class MainWindow : Window
         _ => ThemeVariant.Default,
     };
 
-    private void OnToggleTheme(object? sender, RoutedEventArgs e) =>
-        _vm.Theme = ActualThemeVariant == ThemeVariant.Dark ? "Light" : "Dark";
-
     private async void OnBrowse(object? sender, RoutedEventArgs e)
     {
         var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder with your repositories" });

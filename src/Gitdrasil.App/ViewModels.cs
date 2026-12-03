@@ -286,6 +286,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _emptyText = "";
     [ObservableProperty] private string _fetchLabel = "Fetch";
     [ObservableProperty] private string _pullLabel = "Pull";
+    [ObservableProperty] private string _purgeLabel = "Purge";
     [ObservableProperty] private string _mainLabel = "Master";
     [ObservableProperty] private string _selectionText = "";
     [ObservableProperty] private string _prText = "";
@@ -298,7 +299,7 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -668,6 +669,7 @@ public partial class MainViewModel : ObservableObject
         var scope = HasSelection ? $"{n} selected" : $"all {n}";
         FetchLabel = $"Fetch {scope}";
         PullLabel = $"Pull {scope}";
+        PurgeLabel = $"Purge {scope}";
         MainLabel = $"Update {MainName} · {scope}";
     }
 
@@ -678,6 +680,17 @@ public partial class MainViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private Task PullAsync() => RunAsync("Pull", (r, i, ct) => r.PullAsync(i, ct));
+
+    [RelayCommand(CanExecute = nameof(IsIdle))]
+    private async Task PurgeAsync()
+    {
+        if (!HasSelection && Shown.Any() && !await Confirm($"Purge branches in all {Shown.Count()} repositories?",
+                "Nothing is selected, so this applies to every repository listed. Local branches whose remote branch is gone are deleted, " +
+                "unless they have commits that were never pushed, are checked out, or are a main branch."))
+            return;
+        var names = Settings.MainNames();
+        await RunAsync("Purge", (r, i, ct) => r.PurgeAsync(names, i, ct));
+    }
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private async Task UpdateMainAsync()
