@@ -32,7 +32,14 @@ public partial class MainWindow : Window
         Title = "Gitdrasil " + AppVersion;
         ApplyTheme(vm.Theme);
         ActualThemeVariantChanged += (_, _) => vm.Repaint();
-        Opened += (_, _) => vm.RefreshCommand.Execute(null);
+        Opened += (_, _) =>
+        {
+            vm.RefreshCommand.Execute(null);
+            vm.Updates.RequestExit = Close;
+            vm.Updates.Start(TimeSpan.FromSeconds(20));
+        };
+        // With automatic updates, a downloaded update installs as the app closes.
+        Closed += (_, _) => vm.Updates.OnExit();
         // Pick up whatever was done in a console or an IDE meanwhile.
         Activated += async (_, _) =>
         {

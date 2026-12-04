@@ -21,6 +21,13 @@ public sealed class Settings
     /// <summary>Account to sign in with, by connection key ("azure:org", "https://host"). Missing means git decides.</summary>
     public Dictionary<string, string> Accounts { get; set; } = [];
 
+    /// <summary>Off, Download (tell, install when asked) or Automatic (install when the app closes).</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<UpdateMode>))]
+    public UpdateMode Updates { get; set; } = UpdateMode.Download;
+
+    /// <summary>Also offer betas and release candidates.</summary>
+    public bool UpdateToPrereleases { get; set; }
+
     public int Parallel { get; set; } = 6;
     public List<string> Favourites { get; set; } = [];
 
