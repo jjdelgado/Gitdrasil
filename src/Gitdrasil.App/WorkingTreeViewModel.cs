@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Controls.Selection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Gitdrasil.Core;
@@ -27,7 +28,7 @@ public partial class FileChangeViewModel(WorkingTreeViewModel owner, FileChange 
         nameof(IsTracked), nameof(CanStopTracking), nameof(CanStage))]
     private FileChange _change = change;
 
-    [ObservableProperty] private bool _isSelected;
+    public bool IsSelected => (InStaged ? Owner.StagedSelection : Owner.UnstagedSelection).SelectedItems.Contains(this);
 
     public string Name => System.IO.Path.GetFileName(Change.Path.TrimEnd('/'));
     public string Folder => System.IO.Path.GetDirectoryName(Change.Path.TrimEnd('/'))?.Replace('\\', '/') ?? "";
@@ -38,8 +39,6 @@ public partial class FileChangeViewModel(WorkingTreeViewModel owner, FileChange 
     public bool CanStage => InUnstaged && IsTracked;
     /// <summary>Only for files in the last commit; a new file is simply unstaged.</summary>
     public bool CanStopTracking => IsTracked && Change.X != 'A' && Change.Kind != ChangeKind.Conflict;
-
-    partial void OnIsSelectedChanged(bool value) => Owner.OnSelected(this, value);
 }
 
 /// <summary>The changes of one repository: two file lists, the diff of the chosen file, and the commit box.</summary>
@@ -47,12 +46,21 @@ public partial class WorkingTreeViewModel : ObservableObject
 {
     private readonly WorkingTree _tree;
     private int _diffVersion;
+    private int _loadVersion;
 
     public WorkingTreeViewModel(RepoViewModel row)
     {
         Row = row;
         _tree = new WorkingTree(row.Path, row.Main.Git);
+        // The lists' selections live here rather than on their rows, which the lists reuse for other files.
+        StagedSelection = new() { SingleSelect = false, Source = Staged };
+        UnstagedSelection = new() { SingleSelect = false, Source = Unstaged };
+        StagedSelection.SelectionChanged += (_, e) => OnSelectionChanged(StagedSelection, UnstagedSelection, e.SelectedItems);
+        UnstagedSelection.SelectionChanged += (_, e) => OnSelectionChanged(UnstagedSelection, StagedSelection, e.SelectedItems);
     }
+
+    public SelectionModel<FileChangeViewModel> StagedSelection { get; }
+    public SelectionModel<FileChangeViewModel> UnstagedSelection { get; }
 
     public RepoViewModel Row { get; }
     public ObservableCollection<FileChangeViewModel> Staged { get; } = [];
@@ -79,7 +87,9 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
+        var version = ++_loadVersion;
         var (files, error) = await _tree.GetChangesAsync();
+        if (version != _loadVersion) return; // a newer load started meanwhile; this result may be out of date
         if (files == null) { Error = error; return; }
         Update(Staged, [.. files.Where(f => f.IsStaged)], true);
         Update(Unstaged, [.. files.Where(f => f.IsUnstaged)], false);
@@ -99,7 +109,7 @@ public partial class WorkingTreeViewModel : ObservableObject
     {
         var paths = files.Select(f => f.Path).ToHashSet();
         for (var i = list.Count - 1; i >= 0; i--)
-            if (!paths.Contains(list[i].Change.Path)) { list[i].IsSelected = false; list.RemoveAt(i); }
+            if (!paths.Contains(list[i].Change.Path)) list.RemoveAt(i);
         for (var i = 0; i < files.Count; i++)
         {
             var at = list.Select((v, j) => (v, j)).FirstOrDefault(x => x.v.Change.Path == files[i].Path);
@@ -112,16 +122,23 @@ public partial class WorkingTreeViewModel : ObservableObject
         }
     }
 
-    public void OnSelected(FileChangeViewModel file, bool selected)
+    private void OnSelectionChanged(SelectionModel<FileChangeViewModel> list, SelectionModel<FileChangeViewModel> other,
+        IReadOnlyList<FileChangeViewModel?> added)
     {
-        if (selected)
+        if (added.LastOrDefault(f => f != null) is { } chosen)
         {
-            // One list at a time, so an action never mixes staged and unstaged files.
-            foreach (var other in (file.InStaged ? Unstaged : Staged).Where(f => f.IsSelected)) other.IsSelected = false;
-            Focused = file;
+            other.Clear(); // one list at a time, so an action never mixes staged and unstaged files
+            Focused = chosen;
         }
-        else if (Focused == file)
-            Focused = (file.InStaged ? Staged : Unstaged).LastOrDefault(f => f.IsSelected);
+        else if (Focused != null && !list.SelectedItems.Contains(Focused) && !other.SelectedItems.Contains(Focused))
+            Focused = list.SelectedItems.LastOrDefault();
+    }
+
+    /// <summary>Selects just this file, which shows its diff.</summary>
+    public void Select(FileChangeViewModel file)
+    {
+        var (list, items) = file.InStaged ? (StagedSelection, Staged) : (UnstagedSelection, Unstaged);
+        if (items.IndexOf(file) is var i and >= 0) { list.Clear(); list.Select(i); }
     }
 
     partial void OnFocusedChanged(FileChangeViewModel? value) => _ = LoadDiffAsync();
@@ -141,7 +158,7 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     /// <summary>The selected files of that list when the clicked file is one of them, otherwise just the clicked file.</summary>
     private static List<FileChangeViewModel> Targets(FileChangeViewModel file) =>
-        file.IsSelected ? [.. (file.InStaged ? file.Owner.Staged : file.Owner.Unstaged).Where(f => f.IsSelected)] : [file];
+        file.IsSelected ? [.. (file.InStaged ? file.Owner.StagedSelection : file.Owner.UnstagedSelection).SelectedItems.OfType<FileChangeViewModel>()] : [file];
 
     private static List<FileChange> Changes(IEnumerable<FileChangeViewModel> files) => [.. files.Select(f => f.Change)];
 
@@ -156,7 +173,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         var (path, toStaged) = (f.Change.Path, !f.InStaged);
         await (f.InStaged ? UnstageAsync(f) : StageAsync(f));
         // The selection, and so the diff, follows the file to the other list.
-        if ((toStaged ? Staged : Unstaged).FirstOrDefault(x => x.Change.Path == path) is { } moved) moved.IsSelected = true;
+        if ((toStaged ? Staged : Unstaged).FirstOrDefault(x => x.Change.Path == path) is { } moved) Select(moved);
     }
 
     [RelayCommand]

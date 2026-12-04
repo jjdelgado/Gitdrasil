@@ -590,6 +590,13 @@ public sealed class UiTests : IDisposable
         await Until(() => r.Tree.Staged.Count == 1, "file staged");
         Assert.Equal("file.txt", r.Tree.Staged[0].Name);
         await Until(() => r.Tree.DiffTitle == "Staged · file.txt", "diff follows the file");
+        Assert.True(r.Tree.Staged.Single().IsSelected);
+        Assert.False(r.Tree.Unstaged.Single().IsSelected); // the selection did not pass to another file
+        Click(Text("notes.md"));
+        await Until(() => r.Tree.DiffTitle == "Not staged · docs/notes.md", "back to the new file");
+        Assert.False(r.Tree.Staged.Single().IsSelected); // one list at a time
+        Click(Text("file.txt"));
+        await Until(() => r.Tree.DiffTitle == "Staged · file.txt", "staged file again");
         Assert.False(Find<Button>(b => b.Name == "CommitButton").Single().IsEffectivelyEnabled); // no message yet
 
         r.Tree.Message = "Change the file";

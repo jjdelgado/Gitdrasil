@@ -297,22 +297,16 @@
                                     <Button DockPanel.Dock="Right" Classes="small" Content="Unstage all" Command="{Binding UnstageAllCommand}" IsVisible="{Binding HasStaged}" />
                                     <TextBlock x:Name="StagedTitle" Classes="pane" Text="{Binding StagedTitle}" VerticalAlignment="Center" />
                                   </DockPanel>
-                                  <ListBox x:Name="StagedList" Grid.Row="1" Classes="files" ItemsSource="{Binding Staged}" SelectionMode="Multiple"
+                                  <ListBox x:Name="StagedList" Grid.Row="1" Classes="files" ItemsSource="{Binding Staged}" Selection="{Binding StagedSelection}" SelectionMode="Multiple"
                                            ItemTemplate="{StaticResource FileTemplate}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
-                                    <ListBox.Styles>
-                                      <Style Selector="ListBoxItem" x:DataType="vm:FileChangeViewModel"><Setter Property="IsSelected" Value="{Binding IsSelected}" /></Style>
-                                    </ListBox.Styles>
                                   </ListBox>
                                   <GridSplitter Grid.Row="2" ResizeDirection="Rows" Background="Transparent" />
                                   <DockPanel Grid.Row="3" Margin="4,0,0,4">
                                     <Button DockPanel.Dock="Right" Classes="small" Content="Stage all" Command="{Binding StageAllCommand}" IsVisible="{Binding HasUnstaged}" />
                                     <TextBlock x:Name="UnstagedTitle" Classes="pane" Text="{Binding UnstagedTitle}" VerticalAlignment="Center" />
                                   </DockPanel>
-                                  <ListBox x:Name="UnstagedList" Grid.Row="4" Classes="files" ItemsSource="{Binding Unstaged}" SelectionMode="Multiple"
+                                  <ListBox x:Name="UnstagedList" Grid.Row="4" Classes="files" ItemsSource="{Binding Unstaged}" Selection="{Binding UnstagedSelection}" SelectionMode="Multiple"
                                            ItemTemplate="{StaticResource FileTemplate}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
-                                    <ListBox.Styles>
-                                      <Style Selector="ListBoxItem" x:DataType="vm:FileChangeViewModel"><Setter Property="IsSelected" Value="{Binding IsSelected}" /></Style>
-                                    </ListBox.Styles>
                                   </ListBox>
                                 </Grid>
                                 <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="Transparent" />
