@@ -46,7 +46,7 @@ public partial class WorkingTreeViewModel : ObservableObject
 {
     private readonly WorkingTree _tree;
     private int _diffVersion;
-    private int _loadVersion;
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
 
     public WorkingTreeViewModel(RepoViewModel row)
     {
@@ -87,12 +87,16 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
-        var version = ++_loadVersion;
-        var (files, error) = await _tree.GetChangesAsync();
-        if (version != _loadVersion) return; // a newer load started meanwhile; this result may be out of date
-        if (files == null) { Error = error; return; }
-        Update(Staged, [.. files.Where(f => f.IsStaged)], true);
-        Update(Unstaged, [.. files.Where(f => f.IsUnstaged)], false);
+        // One at a time, so the lists always end up showing the latest status, whatever order git answers in.
+        await _loadGate.WaitAsync();
+        try
+        {
+            var (files, error) = await _tree.GetChangesAsync();
+            if (files == null) { Error = error; return; }
+            Update(Staged, [.. files.Where(f => f.IsStaged)], true);
+            Update(Unstaged, [.. files.Where(f => f.IsUnstaged)], false);
+        }
+        finally { _loadGate.Release(); }
         StagedTitle = $"Staged ({Staged.Count})";
         UnstagedTitle = $"Changes ({Unstaged.Count})";
         OnPropertyChanged(nameof(HasStaged));

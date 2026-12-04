@@ -586,6 +586,7 @@ public sealed class UiTests : IDisposable
         await Until(() => r.Tree.Diff.Any(l => l.IsAdded && l.Text == "changed"), "diff of the changed file");
         Shot("changes-light");
 
+        await Task.Delay(700); // otherwise the click above and this double-click count as one double-click
         Click(Text("file.txt"), 2); await Idle();
         await Until(() => r.Tree.Staged.Count == 1, "file staged");
         Assert.Equal("file.txt", r.Tree.Staged[0].Name);
@@ -622,5 +623,29 @@ public sealed class UiTests : IDisposable
         dialog.Close(true);
         await Until(() => r.Tree.Unstaged.Count == 0, "discarded");
         Assert.False(File.Exists(Path.Combine(d, "docs", "notes.md")));
+    });
+
+    [Fact]
+    public Task Moving_a_file_keeps_its_diff_while_a_refresh_runs() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        Sandbox.Write(d, "file.txt", "changed\n");
+        Sandbox.Write(d, "new.txt", "new\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.Tree.Unstaged.Count == 2, "changes listed");
+        for (var i = 0; i < 8; i++)
+        {
+            var from = i % 2 == 0 ? r.Tree.Unstaged : r.Tree.Staged;
+            var file = from.Single(f => f.Name == "file.txt");
+            r.Tree.Select(file);
+            // The window refreshes everything when it is activated, which can overlap a move at any point.
+            var delay = i * 20;
+            await Task.WhenAll(r.Tree.ToggleAsync(file), Refresh());
+            async Task Refresh() { await Task.Delay(delay); await _vm.RefreshStatusesAsync(); }
+            var expected = (i % 2 == 0 ? "Staged · " : "Not staged · ") + "file.txt";
+            await Until(() => r.Tree.DiffTitle == expected, $"diff follows the file, move {i + 1}: '{r.Tree.DiffTitle}'");
+        }
     });
 }
