@@ -10,6 +10,40 @@ public interface IConsoleLauncher
     string FolderName { get; }
 
     void Open(string path, string app);
+
+    /// <summary>Shows the file selected in the file manager (its folder, when the file is gone).</summary>
+    void Reveal(string file);
+
+    /// <summary>Opens the file in the editor; empty uses the system's default app for the file.</summary>
+    void Edit(string file, string editor);
+}
+
+/// <summary>Finds Visual Studio Code, the editor used when none is set.</summary>
+public static class EditorLocator
+{
+    public static string? Detect()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // code.cmd sits in <install>\bin; starting Code.exe itself needs no console window.
+            foreach (var cmd in OnPath("code.cmd"))
+                if (Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(cmd))!, "Code.exe") is var exe && File.Exists(exe)) return exe;
+            foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\Programs",
+                         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+                if (Path.Combine(root, "Microsoft VS Code", "Code.exe") is var exe && File.Exists(exe)) return exe;
+            return null;
+        }
+        if (OperatingSystem.IsMacOS() && "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" is var mac && File.Exists(mac))
+            return mac;
+        return OnPath("code").FirstOrDefault();
+    }
+
+    /// <summary>The editor to use: the one set, or VS Code. Null means the system default.</summary>
+    public static string? Resolve(string configured) => configured.Trim().Trim('"') is { Length: > 0 } c ? c : Detect();
+
+    private static IEnumerable<string> OnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        .Select(d => Path.Combine(d.Trim('"'), exe)).Where(File.Exists);
 }
 
 public sealed class ConsoleLauncher : IConsoleLauncher
@@ -61,6 +95,38 @@ public sealed class ConsoleLauncher : IConsoleLauncher
                 ?? throw new InvalidOperationException("No terminal application found");
         Process.Start(psi)?.Dispose();
     }
+
+    public void Reveal(string file)
+    {
+        var folder = Path.GetDirectoryName(file)!;
+        while (!Directory.Exists(folder) && Path.GetDirectoryName(folder) is { } up) folder = up;
+        ProcessStartInfo psi;
+        if (!File.Exists(file)) psi = Start(OperatingSystem.IsWindows() ? Explorer : OperatingSystem.IsMacOS() ? "open" : "xdg-open", folder, folder);
+        else if (OperatingSystem.IsWindows()) psi = new ProcessStartInfo(Explorer) { Arguments = $"/select,\"{file}\"", UseShellExecute = false };
+        else if (OperatingSystem.IsMacOS()) psi = Start("open", folder, "-R", file);
+        else psi = Start("xdg-open", folder, folder);
+        Process.Start(psi)?.Dispose();
+    }
+
+    public void Edit(string file, string editor)
+    {
+        if (editor == "")
+        {
+            if (!File.Exists(file)) throw new InvalidOperationException("The file does not exist");
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose(); // the system's default app
+            return;
+        }
+        var dir = Path.GetDirectoryName(file)!;
+        // A .cmd or .bat needs the shell; an executable is started directly, so the file name is passed as is.
+        var script = OperatingSystem.IsWindows() && Path.GetExtension(editor).ToLowerInvariant() is ".cmd" or ".bat";
+        var psi = script
+            ? new ProcessStartInfo(editor) { Arguments = $"\"{file}\"", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden }
+            : new ProcessStartInfo(editor) { UseShellExecute = false, ArgumentList = { file } };
+        psi.WorkingDirectory = Directory.Exists(dir) ? dir : "";
+        Process.Start(psi)?.Dispose();
+    }
+
+    private static string Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 
     private void Add(string name, string exe, Func<string, string[]> args) => _apps.Add((name, p => Start(exe, p, args(p))));
 

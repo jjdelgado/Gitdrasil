@@ -48,6 +48,13 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     [ObservableProperty] private IBrush? _branchBar;
     [ObservableProperty] private IReadOnlyList<BranchViewModel> _localBranches = [];
     [ObservableProperty] private IReadOnlyList<BranchViewModel> _remoteBranches = [];
+    [ObservableProperty] private bool _showLocal = true;
+    [ObservableProperty] private bool _showRemote;
+    [ObservableProperty] private int _ahead;
+    private WorkingTreeViewModel? _tree;
+
+    /// <summary>Changed files, diff and commit box, shown when the row is expanded.</summary>
+    public WorkingTreeViewModel Tree => _tree ??= new WorkingTreeViewModel(this);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsRunning), nameof(IsFailed), nameof(IsSkipped), nameof(IsSuccess), nameof(StateIcon))]
@@ -61,10 +68,12 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     public string StateIcon => State switch { RowState.Success => "✓", RowState.Failed => "✕", RowState.Skipped => "!", RowState.Queued => "…", _ => "" };
 
     partial void OnIsSelectedChanged(bool value) => Main.OnSelectionChanged();
-    partial void OnIsExpandedChanged(bool value) { if (value) _ = Task.WhenAll(LoadBranchesAsync(), LoadRemoteAsync()); }
+    partial void OnIsExpandedChanged(bool value) { if (value) _ = Task.WhenAll(LoadBranchesAsync(), LoadRemoteAsync(), Tree.LoadAsync()); }
 
     [RelayCommand] private void ToggleFavourite() => Main.SetFavourite(this, !IsFavourite);
     [RelayCommand] private void ToggleExpanded() => IsExpanded = !IsExpanded;
+    [RelayCommand] private void ToggleLocal() => ShowLocal = !ShowLocal;
+    [RelayCommand] private void ToggleRemote() => ShowRemote = !ShowRemote;
     [RelayCommand] private void SelectSameBranch() => Main.SelectBranch(BranchName);
 
     [RelayCommand] private Task OpenPrAsync() => _prUrl == null ? Task.CompletedTask : Main.OpenUri(new Uri(_prUrl));
@@ -112,6 +121,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         BranchName = s.Branch;
         IsDetached = s.IsDetached;
         _upstream = s.Upstream;
+        Ahead = s.Ahead;
         ShowPullRequests();
         var parts = new List<(int N, string Short, string Long)>
         {
@@ -122,7 +132,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         ChangesTip = string.Join("\n", parts.Select(p => $"{p.N} file(s) {p.Long}"));
         Sync = string.Join(" ", new[] { s.Ahead > 0 ? $"↑{s.Ahead}" : "", s.Behind > 0 ? $"↓{s.Behind}" : "" }.Where(x => x != ""));
         SyncTip = $"{s.Ahead} commit(s) to push, {s.Behind} to pull ({s.Upstream})";
-        if (IsExpanded) await LoadBranchesAsync();
+        if (IsExpanded) await Task.WhenAll(LoadBranchesAsync(), Tree.LoadAsync());
     }
 
     public bool IsGitHub => Remote.Provider == HostingProvider.GitHub;
@@ -271,8 +281,10 @@ public partial class MainViewModel : ObservableObject
     public IReadOnlyList<string> OpenTargets { get; private set; } = [];
     public string[] Themes { get; } = ["System", "Light", "Dark"];
 
-    /// <summary>Set by the window: asks the user to confirm (title, text).</summary>
-    public Func<string, string, Task<bool>> Confirm { get; set; } = (_, _) => Task.FromResult(false);
+    /// <summary>Set by the window: asks the user to confirm (title, text, label of the button that goes ahead).</summary>
+    public Func<string, string, string, Task<bool>> Confirm { get; set; } = (_, _, _) => Task.FromResult(false);
+    /// <summary>Set by the window: puts text on the clipboard.</summary>
+    public Func<string, Task> CopyText { get; set; } = _ => Task.CompletedTask;
     /// <summary>Set by the window: asks for a branch name, given the repository names and a validator.</summary>
     public Func<IReadOnlyList<string>, Func<string, Task<string?>>, Task<string?>> AskBranchName { get; set; } = (_, _) => Task.FromResult<string?>(null);
     public Func<Uri, Task> OpenUri { get; set; } = _ => Task.CompletedTask;
@@ -323,6 +335,7 @@ public partial class MainViewModel : ObservableObject
         _findAccounts = findAccounts ?? ((g, c, r) => KnownAccounts.FindAsync(g, c, r));
         Settings = store.Load();
         ApplyGitPath();
+        ApplyEditor();
         ApplyAccounts();
         UpdateConnections();
         _favourites = new HashSet<string>(Settings.Favourites, PathComparer);
@@ -390,6 +403,48 @@ public partial class MainViewModel : ObservableObject
         OpenTargets = [.. _launcher.Consoles, _launcher.FolderName];
         OnPropertyChanged(nameof(OpenTargets));
         OnPropertyChanged(nameof(Console));
+    }
+
+    /// <summary>Editor executable; empty uses VS Code when found, otherwise the system default.</summary>
+    public string Editor
+    {
+        get => Settings.Editor;
+        set
+        {
+            value = (value ?? "").Trim().Trim('"');
+            if (value == Settings.Editor) return;
+            Settings.Editor = value;
+            Save();
+            OnPropertyChanged();
+            ApplyEditor();
+        }
+    }
+
+    [ObservableProperty] private string _editorInfo = "";
+    [ObservableProperty] private bool _isEditorMissing;
+
+    private void ApplyEditor()
+    {
+        var resolved = EditorLocator.Resolve(Settings.Editor);
+        IsEditorMissing = Settings.Editor != "" && !File.Exists(Settings.Editor);
+        EditorInfo = IsEditorMissing ? "There is no editor at this location."
+            : Settings.Editor != "" ? "Using: " + Settings.Editor
+            : resolved != null ? "Detected VS Code: " + resolved
+            : "VS Code was not found, so files open in the system's default app.";
+    }
+
+    /// <summary>Returns an error, or null.</summary>
+    public string? EditFile(string file)
+    {
+        try { _launcher.Edit(file, IsEditorMissing ? throw new InvalidOperationException("The editor set in Preferences was not found") : EditorLocator.Resolve(Settings.Editor) ?? ""); return null; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { return "Could not open the editor: " + e.Message; }
+    }
+
+    /// <summary>Returns an error, or null.</summary>
+    public string? RevealFile(string file)
+    {
+        try { _launcher.Reveal(file); return null; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { return "Could not open the folder: " + e.Message; }
     }
 
     /// <summary>Sets the account for a connection; empty clears it. Returns an error, or null.</summary>
@@ -686,7 +741,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (!HasSelection && Shown.Any() && !await Confirm($"Purge branches in all {Shown.Count()} repositories?",
                 "Nothing is selected, so this applies to every repository listed. Local branches whose remote branch is gone are deleted, " +
-                "unless they have commits that were never pushed, are checked out, or are a main branch."))
+                "unless they have commits that were never pushed, are checked out, or are a main branch.", "Purge"))
             return;
         var names = Settings.MainNames();
         await RunAsync("Purge", (r, i, ct) => r.PurgeAsync(names, i, ct));
@@ -698,7 +753,7 @@ public partial class MainViewModel : ObservableObject
         var names = Settings.MainNames();
         if (names.Count == 0) { StatusText = "Set a main branch name in Preferences first"; return; }
         if (!HasSelection && Shown.Any() && !await Confirm($"Switch all {Shown.Count()} repositories to {MainName}?",
-                "Nothing is selected, so this applies to every repository listed. Repositories with uncommitted changes on another branch are skipped."))
+                "Nothing is selected, so this applies to every repository listed. Repositories with uncommitted changes on another branch are skipped.", "Switch"))
             return;
         await RunAsync($"Update {MainName}", (r, i, ct) => r.UpdateMainAsync(names, i, ct));
     }
@@ -820,12 +875,19 @@ public partial class MainViewModel : ObservableObject
 
     public async Task CheckoutAsync(BranchViewModel b)
     {
-        if (IsBusy || b.Repo.IsBusy || b.IsCurrent) return;
+        if (b.IsCurrent) return;
+        await RunOnRowAsync(b.Repo, () => b.Repo.Repo.CheckoutAsync(b.Branch));
+    }
+
+    /// <summary>Runs one operation on one repository, with its result on the row and in the status bar.</summary>
+    public async Task RunOnRowAsync(RepoViewModel r, Func<Task<OpResult>> op)
+    {
+        if (IsBusy || r.IsBusy) return;
         IsBusy = true; // also keeps bulk operations away from this repository
         try
         {
-            await RunOneAsync(b.Repo, () => b.Repo.Repo.CheckoutAsync(b.Branch));
-            StatusText = $"{b.Repo.Name}: {b.Repo.Message}";
+            await RunOneAsync(r, op);
+            StatusText = $"{r.Name}: {r.Message}";
         }
         finally { IsBusy = false; }
         Repaint();

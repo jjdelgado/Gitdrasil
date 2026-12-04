@@ -14,11 +14,19 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - `PR #12 → develop` marks a repository whose current branch has an open pull request; click to open it. `2 other PRs` are
   pull requests from other branches, `PR ?` means it could not be checked (the tooltip says why).
   Target branches are set in Preferences.
-- Expand a row (▶) and double-click a branch to check it out.
+- Expand a row (▶) to work in that repository:
+  - Left: local branches (open) and remote branches (closed). Double-click one to check it out.
+  - Middle: staged and unstaged files. Double-click a file to move it to the other list; Ctrl/Shift+click selects several.
+    Right-click offers stage/add, unstage, discard, open in the editor, open the file location, copy the path,
+    add to `.gitignore`, stop tracking, and remove.
+  - Right: the changes in the selected file.
+  - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
+- Files open in the editor set in Preferences, or in VS Code when it is found, otherwise in the system's default app.
 - Repositories on the same branch share a colour; grey means only one repository is on that branch.
 
 ## Behaviour worth knowing
 
+- Discard and remove ask first. Discarding in *Changes* keeps what is staged; in *Staged* the file goes back to the last commit.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
 - Purge fetches with prune, then deletes local branches whose remote branch is gone. It keeps the checked-out branch,
   main branches, and any branch with commits that are on no remote, unless they were fully pushed before the prune

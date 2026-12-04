@@ -20,6 +20,10 @@ public sealed class UiTests : IDisposable
         public IReadOnlyList<string> Consoles => ["Git Bash", "Other"];
         public string FolderName => "Folder";
         public void Open(string path, string app) { Opened.Add(Path.GetFileName(path)); Apps.Add(app); }
+        public List<string> Revealed { get; } = [];
+        public List<(string File, string Editor)> Edited { get; } = [];
+        public void Reveal(string file) => Revealed.Add(file);
+        public void Edit(string file, string editor) => Edited.Add((file, editor));
     }
 
     private sealed class FakePrs : IPullRequestSource
@@ -105,6 +109,17 @@ public sealed class UiTests : IDisposable
         _w.UpdateLayout();
     }
 
+    private async Task Until(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 500; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (condition()) { _w.UpdateLayout(); return; }
+            await Task.Delay(20);
+        }
+        throw new TimeoutException(what);
+    }
+
     private void Shot(string name)
     {
         if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is { Length: > 0 } dir)
@@ -179,6 +194,8 @@ public sealed class UiTests : IDisposable
         Shot("expanded");
         Click(Text("feature/a")); Assert.Equal("master", _s.Head(d));
         await Task.Delay(700);
+        Assert.Empty(Find<TextBlock>(t => t.Text == "origin/feature/remote-only")); // remote branches start closed
+        Click(Find<Button>(b => b.Name == "RemoteToggle" && b.DataContext == Row("repo")).Single());
         Click(Text("origin/feature/remote-only"), 2);
         await Idle();
         Assert.Equal("feature/remote-only", _s.Head(d));
@@ -543,5 +560,92 @@ public sealed class UiTests : IDisposable
         _vm.All[1].IsExpanded = true; _vm.All[2].IsSelected = true;
         await Task.Delay(1000); _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("real-dark");
         Assert.NotEmpty(_vm.All);
+    });
+
+    [Fact]
+    public Task Changes_are_staged_diffed_committed_and_pushed() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        foreach (var (k, v) in new[] { ("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false") }) _s.Git(d, "config", k, v);
+        Sandbox.Write(d, "file.txt", "1\nchanged\n");
+        Directory.CreateDirectory(Path.Combine(d, "docs"));
+        Sandbox.Write(Path.Combine(d, "docs"), "notes.md", "hello\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        Click(Text("▶", r));
+        await Until(() => r.Tree.Unstaged.Count == 2 && r.LocalBranches.Count > 0, "changes listed");
+        Assert.Equal(("Staged (0)", "Changes (2)"), (r.Tree.StagedTitle, r.Tree.UnstagedTitle));
+        Assert.NotEmpty(Find<TextBlock>(t => t.Text == "feature/a")); // local branches start open
+        Assert.Empty(Find<TextBlock>(t => t.Text == "origin/feature/remote-only"));
+        Assert.Equal("", r.Tree.DiffTitle); // nothing chosen, nothing shown
+
+        Click(Text("notes.md"));
+        await Until(() => r.Tree.Diff.Any(l => l.IsAdded && l.Text == "hello"), "diff of the new file");
+        Assert.Equal("Not staged · docs/notes.md", r.Tree.DiffTitle);
+        Click(Text("file.txt"));
+        await Until(() => r.Tree.Diff.Any(l => l.IsAdded && l.Text == "changed"), "diff of the changed file");
+        Shot("changes-light");
+
+        await Task.Delay(700); // otherwise the click above and this double-click count as one double-click
+        Click(Text("file.txt"), 2); await Idle();
+        await Until(() => r.Tree.Staged.Count == 1, "file staged");
+        Assert.Equal("file.txt", r.Tree.Staged[0].Name);
+        await Until(() => r.Tree.DiffTitle == "Staged · file.txt", "diff follows the file");
+        Assert.True(r.Tree.Staged.Single().IsSelected);
+        Assert.False(r.Tree.Unstaged.Single().IsSelected); // the selection did not pass to another file
+        Click(Text("notes.md"));
+        await Until(() => r.Tree.DiffTitle == "Not staged · docs/notes.md", "back to the new file");
+        Assert.False(r.Tree.Staged.Single().IsSelected); // one list at a time
+        Click(Text("file.txt"));
+        await Until(() => r.Tree.DiffTitle == "Staged · file.txt", "staged file again");
+        Assert.False(Find<Button>(b => b.Name == "CommitButton").Single().IsEffectivelyEnabled); // no message yet
+
+        r.Tree.Message = "Change the file";
+        Shot("commit-light");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("commit-dark"); _vm.Theme = "Light";
+        Click(Find<Button>(b => b.Name == "CommitPushButton").Single());
+        await Idle();
+        Assert.Equal(RowState.Success, r.State);
+        Assert.Equal("Change the file", _s.Git(d, "log", "-1", "--format=%s", "origin/master"));
+        Assert.Equal("", r.Tree.Message);
+        await Until(() => r.Tree.Staged.Count == 0 && r.Tree.Unstaged.Count == 1, "lists after the commit");
+
+        var notes = r.Tree.Unstaged.Single();
+        r.Tree.OpenInEditorCommand.Execute(notes);
+        r.Tree.RevealCommand.Execute(notes);
+        Assert.Equal(Path.Combine(d, "docs", "notes.md"), _launcher.Edited.Single().File);
+        Assert.Equal(Path.Combine(d, "docs", "notes.md"), _launcher.Revealed.Single());
+
+        r.Tree.DiscardCommand.Execute(notes);
+        await Until(() => _w.OwnedWindows.Count == 1, "confirmation");
+        var dialog = _w.OwnedWindows.Single();
+        Assert.Contains(dialog.GetVisualDescendants().OfType<Button>(), b => (string?)b.Content == "Discard");
+        dialog.Close(true);
+        await Until(() => r.Tree.Unstaged.Count == 0, "discarded");
+        Assert.False(File.Exists(Path.Combine(d, "docs", "notes.md")));
+    });
+
+    [Fact]
+    public Task Moving_a_file_keeps_its_diff_while_a_refresh_runs() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        Sandbox.Write(d, "file.txt", "changed\n");
+        Sandbox.Write(d, "new.txt", "new\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.Tree.Unstaged.Count == 2, "changes listed");
+        for (var i = 0; i < 8; i++)
+        {
+            var from = i % 2 == 0 ? r.Tree.Unstaged : r.Tree.Staged;
+            var file = from.Single(f => f.Name == "file.txt");
+            r.Tree.Select(file);
+            // The window refreshes everything when it is activated, which can overlap a move at any point.
+            var delay = i * 20;
+            await Task.WhenAll(r.Tree.ToggleAsync(file), Refresh());
+            async Task Refresh() { await Task.Delay(delay); await _vm.RefreshStatusesAsync(); }
+            var expected = (i % 2 == 0 ? "Staged · " : "Not staged · ") + "file.txt";
+            await Until(() => r.Tree.DiffTitle == expected, $"diff follows the file, move {i + 1}: '{r.Tree.DiffTitle}'");
+        }
     });
 }

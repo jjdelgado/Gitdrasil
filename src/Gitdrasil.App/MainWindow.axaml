@@ -35,13 +35,46 @@
     <Style Selector="Border.remote.github > TextBlock"><Setter Property="Foreground" Value="{DynamicResource GitHubText}" /></Style>
     <Style Selector="Border.remote.azure > TextBlock"><Setter Property="Foreground" Value="{DynamicResource AzureText}" /></Style>
     <Style Selector="Border.branch:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
+    <Style Selector="Border.diff.added"><Setter Property="Background" Value="{DynamicResource DiffAdded}" /></Style>
+    <Style Selector="Border.diff.removed"><Setter Property="Background" Value="{DynamicResource DiffRemoved}" /></Style>
+    <Style Selector="Border.diff.hunk"><Setter Property="Background" Value="{DynamicResource DiffHunk}" /></Style>
+    <Style Selector="Border.diff.hunk TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="Border.diff.note TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontStyle" Value="Italic" /></Style>
+    <Style Selector="ListBox.files ListBoxItem"><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="0" /></Style>
+    <Style Selector="ListBox.diff ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
+    <Style Selector="TextBlock.pane"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="12.5" /></Style>
+    <Style Selector="Button.small"><Setter Property="Padding" Value="8,1" /><Setter Property="FontSize" Value="12" /><Setter Property="MinHeight" Value="0" /></Style>
   </Window.Styles>
 
   <Window.Resources>
+    <FontFamily x:Key="Mono">Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
+    <DataTemplate x:Key="FileTemplate" x:DataType="vm:FileChangeViewModel">
+      <Grid ColumnDefinitions="18,Auto,*" Background="Transparent" DoubleTapped="OnFileDoubleTapped" ToolTip.Tip="{Binding Tip}">
+        <Grid.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Stage" Command="{Binding Owner.StageCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanStage}" />
+            <MenuItem Header="Add" Command="{Binding Owner.StageCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsUntracked}" />
+            <MenuItem Header="Unstage" Command="{Binding Owner.UnstageCommand}" CommandParameter="{Binding}" IsVisible="{Binding InStaged}" />
+            <MenuItem Header="Discard changes…" Command="{Binding Owner.DiscardCommand}" CommandParameter="{Binding}" />
+            <Separator />
+            <MenuItem Header="Open in editor" Command="{Binding Owner.OpenInEditorCommand}" CommandParameter="{Binding}" />
+            <MenuItem Header="Open file location" Command="{Binding Owner.RevealCommand}" CommandParameter="{Binding}" />
+            <MenuItem Header="Copy path" Command="{Binding Owner.CopyPathCommand}" CommandParameter="{Binding}" />
+            <Separator />
+            <MenuItem Header="Add to .gitignore" Command="{Binding Owner.IgnoreCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsUntracked}" />
+            <MenuItem Header="Stop tracking (keep the file)" Command="{Binding Owner.StopTrackingCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanStopTracking}" />
+            <MenuItem Header="Remove (delete the file)…" Command="{Binding Owner.DeleteCommand}" CommandParameter="{Binding}" />
+          </ContextMenu>
+        </Grid.ContextMenu>
+        <TextBlock Text="{Binding Letter}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource Warn}" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="2" Text="{Binding Folder}" Classes="muted" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </Grid>
+    </DataTemplate>
     <DataTemplate x:Key="BranchTemplate" x:DataType="vm:BranchViewModel">
-      <Border Classes="branch" Background="Transparent" Padding="8,4" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
-              ToolTip.Tip="Double-click to check out">
-        <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" />
+      <Border Classes="branch" Background="Transparent" Padding="18,3,6,3" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
+              ToolTip.Tip="{Binding Name, StringFormat='{}{0}&#10;Double-click to check out'}">
+        <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
       </Border>
     </DataTemplate>
   </Window.Resources>
@@ -91,6 +124,14 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Browse…" Click="OnBrowseGit" />
                 <Button Content="Detect" Click="OnDetectGit" />
+              </StackPanel>
+              <TextBlock Text="Editor (empty = VS Code when found)" Margin="0,6,0,0" />
+              <TextBox x:Name="EditorBox" Text="{Binding Editor, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
+                       PlaceholderText="Detect automatically" />
+              <TextBlock Text="{Binding EditorInfo}" Classes="muted" Classes.failed="{Binding IsEditorMissing}" FontSize="12" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Browse…" Click="OnBrowseEditor" />
+                <Button Content="Detect" Click="OnDetectEditor" />
               </StackPanel>
               <TextBlock Text="Folder levels to search (applies on Refresh)" Margin="0,6,0,0" />
               <NumericUpDown Value="{Binding ScanDepth}" Minimum="1" Maximum="6" FormatString="0" />
@@ -207,11 +248,11 @@
                               </DockPanel>
                             </Grid>
                           </Border>
-                          <!-- Branches -->
-                          <Border IsVisible="{Binding IsExpanded}" Padding="76,8,16,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-                            <StackPanel>
+                          <!-- Branches, changes, diff and commit -->
+                          <Border IsVisible="{Binding IsExpanded}" Padding="12,8,12,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                            <DockPanel>
                               <!-- Where the remote lives -->
-                              <WrapPanel Margin="8,0,0,8" ItemSpacing="10" ToolTip.Tip="{Binding Remote.SafeUrl}">
+                              <WrapPanel DockPanel.Dock="Top" Margin="8,0,0,8" ItemSpacing="10" ToolTip.Tip="{Binding Remote.SafeUrl}">
                                 <Border Classes="remote" Classes.github="{Binding IsGitHub}" Classes.azure="{Binding IsAzure}"
                                         Classes.gitlab="{Binding IsGitLab}" Classes.bitbucket="{Binding IsBitbucket}"
                                         Classes.other="{Binding IsOtherRemote}" CornerRadius="4" Padding="8,1">
@@ -220,25 +261,97 @@
                                 <TextBlock Text="{Binding Remote.Detail}" FontSize="12.5" VerticalAlignment="Center" />
                                 <TextBlock Text="{Binding AccountText}" Classes="muted" FontSize="12" VerticalAlignment="Center" />
                               </WrapPanel>
-                              <SelectableTextBlock Text="{Binding Details}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource Danger}"
+                              <SelectableTextBlock DockPanel.Dock="Top" Text="{Binding Details}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource Danger}"
                                                    FontSize="12.5" TextWrapping="Wrap" Margin="8,0,0,8" />
-                              <Grid ColumnDefinitions="*,16,*">
-                                <DockPanel>
-                                  <TextBlock DockPanel.Dock="Top" Classes="muted" FontWeight="SemiBold" Margin="8,0,0,4"
-                                             Text="{Binding LocalBranches.Count, StringFormat='Local ({0})'}" />
-                                  <ScrollViewer MaxHeight="280">
-                                    <ItemsControl ItemsSource="{Binding LocalBranches}" ItemTemplate="{StaticResource BranchTemplate}" />
-                                  </ScrollViewer>
+                              <Grid Height="500" ColumnDefinitions="190,6,2*,6,3*" RowDefinitions="*,Auto">
+                                <!-- Branches: thin, local open, remote closed -->
+                                <ScrollViewer Grid.RowSpan="2">
+                                  <StackPanel>
+                                    <Button x:Name="LocalToggle" Classes="flat" Command="{Binding ToggleLocalCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                      <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Panel Width="10">
+                                          <TextBlock Text="▶" FontSize="9" IsVisible="{Binding !ShowLocal}" VerticalAlignment="Center" Classes="muted" />
+                                          <TextBlock Text="▼" FontSize="9" IsVisible="{Binding ShowLocal}" VerticalAlignment="Center" Classes="muted" />
+                                        </Panel>
+                                        <TextBlock Classes="pane" Text="{Binding LocalBranches.Count, StringFormat='Local ({0})'}" />
+                                      </StackPanel>
+                                    </Button>
+                                    <ItemsControl ItemsSource="{Binding LocalBranches}" ItemTemplate="{StaticResource BranchTemplate}" IsVisible="{Binding ShowLocal}" />
+                                    <Button x:Name="RemoteToggle" Classes="flat" Command="{Binding ToggleRemoteCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,6,0,0">
+                                      <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Panel Width="10">
+                                          <TextBlock Text="▶" FontSize="9" IsVisible="{Binding !ShowRemote}" VerticalAlignment="Center" Classes="muted" />
+                                          <TextBlock Text="▼" FontSize="9" IsVisible="{Binding ShowRemote}" VerticalAlignment="Center" Classes="muted" />
+                                        </Panel>
+                                        <TextBlock Classes="pane" Text="{Binding RemoteBranches.Count, StringFormat='Remote ({0})'}" />
+                                      </StackPanel>
+                                    </Button>
+                                    <ItemsControl ItemsSource="{Binding RemoteBranches}" ItemTemplate="{StaticResource BranchTemplate}" IsVisible="{Binding ShowRemote}" />
+                                  </StackPanel>
+                                </ScrollViewer>
+                                <GridSplitter Grid.Column="1" Grid.RowSpan="2" ResizeDirection="Columns" Background="Transparent" />
+
+                                <!-- Staged and unstaged files -->
+                                <Grid Grid.Column="2" RowDefinitions="Auto,*,6,Auto,*" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                  <DockPanel Margin="4,0,0,4">
+                                    <Button DockPanel.Dock="Right" Classes="small" Content="Unstage all" Command="{Binding UnstageAllCommand}" IsVisible="{Binding HasStaged}" />
+                                    <TextBlock x:Name="StagedTitle" Classes="pane" Text="{Binding StagedTitle}" VerticalAlignment="Center" />
+                                  </DockPanel>
+                                  <ListBox x:Name="StagedList" Grid.Row="1" Classes="files" ItemsSource="{Binding Staged}" Selection="{Binding StagedSelection}" SelectionMode="Multiple"
+                                           ItemTemplate="{StaticResource FileTemplate}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
+                                  </ListBox>
+                                  <GridSplitter Grid.Row="2" ResizeDirection="Rows" Background="Transparent" />
+                                  <DockPanel Grid.Row="3" Margin="4,0,0,4">
+                                    <Button DockPanel.Dock="Right" Classes="small" Content="Stage all" Command="{Binding StageAllCommand}" IsVisible="{Binding HasUnstaged}" />
+                                    <TextBlock x:Name="UnstagedTitle" Classes="pane" Text="{Binding UnstagedTitle}" VerticalAlignment="Center" />
+                                  </DockPanel>
+                                  <ListBox x:Name="UnstagedList" Grid.Row="4" Classes="files" ItemsSource="{Binding Unstaged}" Selection="{Binding UnstagedSelection}" SelectionMode="Multiple"
+                                           ItemTemplate="{StaticResource FileTemplate}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
+                                  </ListBox>
+                                </Grid>
+                                <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="Transparent" />
+
+                                <!-- Diff of the chosen file; empty when none is chosen -->
+                                <DockPanel Grid.Column="4" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                  <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" Classes="pane" Text="{Binding DiffTitle}" Margin="4,0,0,4" Height="22"
+                                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                  <ListBox x:Name="DiffList" Classes="diff" ItemsSource="{Binding Diff}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4"
+                                           ScrollViewer.HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Card}">
+                                    <ListBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:DiffRowViewModel">
+                                        <Border Classes="diff" Classes.added="{Binding IsAdded}" Classes.removed="{Binding IsRemoved}"
+                                                Classes.hunk="{Binding IsHunk}" Classes.note="{Binding IsNote}">
+                                          <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Old}" Width="40" TextAlignment="Right" Classes="muted" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                            <TextBlock Text="{Binding New}" Width="40" TextAlignment="Right" Classes="muted" FontFamily="{StaticResource Mono}" FontSize="12" Margin="0,0,10,0" />
+                                            <TextBlock Text="{Binding Text}" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                          </StackPanel>
+                                        </Border>
+                                      </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                  </ListBox>
                                 </DockPanel>
-                                <DockPanel Grid.Column="2">
-                                  <TextBlock DockPanel.Dock="Top" Classes="muted" FontWeight="SemiBold" Margin="8,0,0,4"
-                                             Text="{Binding RemoteBranches.Count, StringFormat='Remote ({0})'}" />
-                                  <ScrollViewer MaxHeight="280">
-                                    <ItemsControl ItemsSource="{Binding RemoteBranches}" ItemTemplate="{StaticResource BranchTemplate}" />
-                                  </ScrollViewer>
-                                </DockPanel>
+
+                                <!-- Commit -->
+                                <Grid Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Margin="0,8,0,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                                      x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                  <TextBox x:Name="CommitMessage" Text="{Binding Message}" AcceptsReturn="True" TextWrapping="Wrap" Height="64"
+                                           PlaceholderText="Commit message (Ctrl+Enter to commit)" KeyDown="OnCommitKeyDown" />
+                                  <StackPanel Grid.Column="1" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Top">
+                                    <Button x:Name="CommitButton" Classes="accent" Content="Commit" Command="{Binding CommitCommand}" HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center" ToolTip.Tip="Commit the staged files" ToolTip.ShowOnDisabled="True" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                      <Button x:Name="CommitPushButton" Content="Commit &amp; push" Command="{Binding CommitAndPushCommand}" />
+                                      <Button x:Name="PushButton" Content="{Binding PushLabel}" Command="{Binding PushCommand}"
+                                              ToolTip.Tip="Push the current branch; the first push sets its upstream" />
+                                    </StackPanel>
+                                  </StackPanel>
+                                  <SelectableTextBlock x:Name="TreeError" Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Error}" Foreground="{DynamicResource Danger}"
+                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                       IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                </Grid>
                               </Grid>
-                            </StackPanel>
+                            </DockPanel>
                           </Border>
                         </StackPanel>
                       </DataTemplate>
