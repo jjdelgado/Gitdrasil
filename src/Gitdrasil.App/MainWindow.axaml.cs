@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
         vm.Confirm = ConfirmAsync;
         vm.AskBranchName = AskBranchNameAsync;
         vm.OpenUri = async u => await Launcher.LaunchUriAsync(u);
+        vm.CopyText = async t => { if (Clipboard is { } c) await c.SetTextAsync(t); };
         vm.ThemeChanged += ApplyTheme;
         InitializeComponent();
         Title = "Gitdrasil " + AppVersion;
@@ -67,11 +69,35 @@ public partial class MainWindow : Window
 
     private void OnDetectGit(object? sender, RoutedEventArgs e) => _vm.GitPath = "";
 
+    private async void OnBrowseEditor(object? sender, RoutedEventArgs e)
+    {
+        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Editor program" });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) _vm.Editor = path;
+    }
+
+    private void OnDetectEditor(object? sender, RoutedEventArgs e) => _vm.Editor = "";
+
+    /// <summary>Double-click moves a file between the staged and unstaged lists.</summary>
+    private async void OnFileDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: FileChangeViewModel f }) await f.Owner.ToggleAsync(f);
+    }
+
+    /// <summary>Ctrl+Enter commits from the message box.</summary>
+    private void OnCommitKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !e.KeyModifiers.HasFlag(KeyModifiers.Control) || sender is not Control { DataContext: WorkingTreeViewModel t }) return;
+        e.Handled = true;
+        if (t.CommitCommand.CanExecute(null)) t.CommitCommand.Execute(null);
+    }
+
     /// <summary>These preferences apply on Enter or when leaving the box, not on every key.</summary>
     private void OnPreferenceKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || sender is not TextBox box) return;
         if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
+        else if (box.Name == "EditorBox") _vm.Editor = box.Text ?? "";
         else _vm.PullRequestTargets = box.Text ?? "";
     }
 
@@ -148,9 +174,9 @@ public partial class MainWindow : Window
         return await dialog.ShowDialog<string?>(this);
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text)
+    private async Task<bool> ConfirmAsync(string title, string text, string action)
     {
-        var yes = new Button { Content = "Switch", IsDefault = true, Classes = { "accent" } };
+        var yes = new Button { Content = action, IsDefault = true, Classes = { "accent" } };
         var no = new Button { Content = "Cancel", IsCancel = true };
         var dialog = new Window
         {

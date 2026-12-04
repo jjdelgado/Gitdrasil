@@ -27,6 +27,9 @@
           <SolidColorBrush x:Key="BitbucketText" Color="#FFFFFF" />
           <SolidColorBrush x:Key="Warn" Color="#8F5600" />
           <SolidColorBrush x:Key="Good" Color="#1B7A3D" />
+          <SolidColorBrush x:Key="DiffAdded" Color="#DDF4E4" />
+          <SolidColorBrush x:Key="DiffRemoved" Color="#FCE3E1" />
+          <SolidColorBrush x:Key="DiffHunk" Color="#EEF1F6" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="Bg" Color="#15181D" />
@@ -48,6 +51,9 @@
           <SolidColorBrush x:Key="BitbucketText" Color="#0B1F44" />
           <SolidColorBrush x:Key="Warn" Color="#F0B45A" />
           <SolidColorBrush x:Key="Good" Color="#6CCB8B" />
+          <SolidColorBrush x:Key="DiffAdded" Color="#1D3B27" />
+          <SolidColorBrush x:Key="DiffRemoved" Color="#45201E" />
+          <SolidColorBrush x:Key="DiffHunk" Color="#252B35" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

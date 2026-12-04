@@ -15,6 +15,9 @@ public sealed class Settings
     /// <summary>Git executable or folder. Empty means detect.</summary>
     public string GitPath { get; set; } = "";
 
+    /// <summary>Editor executable. Empty means VS Code when found, otherwise the system default.</summary>
+    public string Editor { get; set; } = "";
+
     /// <summary>Account to sign in with, by connection key ("azure:org", "https://host"). Missing means git decides.</summary>
     public Dictionary<string, string> Accounts { get; set; } = [];
 
