@@ -291,6 +291,9 @@ public partial class MainViewModel : ObservableObject
     public Func<bool> IsDark { get; set; } = () => false;
     public event Action<string>? ThemeChanged;
 
+    /// <summary>New versions. Tests replace it before the window opens.</summary>
+    [ObservableProperty] private UpdatesViewModel _updates = null!;
+
     [ObservableProperty] private string _folder = "";
     [ObservableProperty] private string _nameFilter = "";
     [ObservableProperty] private string _branchFilter = "";
@@ -340,6 +343,7 @@ public partial class MainViewModel : ObservableObject
         UpdateConnections();
         _favourites = new HashSet<string>(Settings.Favourites, PathComparer);
         _folder = Settings.Folder;
+        _updates = UpdatesViewModel.CreateDefault(this);
         UpdateView();
     }
 
@@ -511,6 +515,8 @@ public partial class MainViewModel : ObservableObject
         get => Settings.Parallel;
         set { Settings.Parallel = (int)Math.Clamp(value ?? 6, 1, 16); Save(); }
     }
+
+    public void SaveSettings() => Save();
 
     private void Save()
     {

@@ -54,5 +54,13 @@ Name: "{autodesktop}\Gitdrasil"; Filename: "{app}\Gitdrasil.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\Gitdrasil.exe"; Description: "{cm:LaunchProgram,Gitdrasil}"; Flags: nowait postinstall skipifsilent
+; An update started from the app (silent, /RELAUNCH=1) opens it again when done.
+Filename: "{app}\Gitdrasil.exe"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 ; Settings in %APPDATA%\Gitdrasil are left in place on uninstall, so a reinstall keeps the favourites.
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

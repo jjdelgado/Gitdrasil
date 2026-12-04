@@ -73,6 +73,19 @@ Download from [Releases](https://github.com/jjdelgado/Gitdrasil/releases):
   The builds are not code-signed yet, so SmartScreen warns on first run: *More info → Run anyway*.
 - Linux: `sudo apt install ./gitdrasil_…_amd64.deb`, or unpack the tarball and run `Gitdrasil`.
 
+## Updates
+
+Gitdrasil checks this project's GitHub releases shortly after start and then every 6 hours. It contacts nothing else
+and sends nothing but the request. Preferences › Updates sets what happens when a new version is out:
+
+- *Off*: no checks; *Check now* still works.
+- *Download only, install when I say* (default): the installer is downloaded and a bar offers *Install and restart*.
+- *Install when Gitdrasil closes*: the downloaded installer runs silently when you close the app.
+
+Only released versions are offered, unless *Include betas and release candidates* is ticked. A download must match
+the release's `SHA256SUMS.txt`, or it is deleted. Only copies installed with the setup program update themselves; the
+portable zip, the Linux packages and local builds only tell you a new version exists.
+
 ## Versions
 
 Each pull request merged into `main` is released as the next patch: `v0.1.0`, `v0.1.1`, … The release line is

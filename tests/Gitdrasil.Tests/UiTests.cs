@@ -53,6 +53,7 @@ public sealed class UiTests : IDisposable
     private MainWindow _w = null!;
 
     private bool UseRealPrs { get; set; }
+    private Func<MainViewModel, UpdatesViewModel>? MakeUpdates { get; set; }
 
     public void Dispose() => _s.Dispose();
 
@@ -68,6 +69,7 @@ public sealed class UiTests : IDisposable
     {
         _vm = new MainViewModel(new SettingsStore(_s.SettingsFile), _launcher, new GitRunner(), UseRealPrs ? new PullRequestClient() : _prs,
             UseRealPrs ? null : FakeAccounts);
+        if (MakeUpdates != null) _vm.Updates = MakeUpdates(_vm);
         _w = new MainWindow(_vm) { Width = 1280, Height = 800 };
         _w.Show();
         await Idle();
@@ -647,5 +649,83 @@ public sealed class UiTests : IDisposable
             var expected = (i % 2 == 0 ? "Staged · " : "Not staged · ") + "file.txt";
             await Until(() => r.Tree.DiffTitle == expected, $"diff follows the file, move {i + 1}: '{r.Tree.DiffTitle}'");
         }
+    });
+
+    private readonly List<(string File, IReadOnlyList<string> Args)> _installed = [];
+
+    /// <summary>An installed 0.1.2 that finds 0.1.5 on a fake GitHub.</summary>
+    private UpdatesViewModel InstalledCopy(MainViewModel vm, InstallKind kind)
+    {
+        var http = new FakeHttp();
+        http.SetReleases(http.AddRelease("0.1.5"), http.AddRelease("0.1.2"));
+        return new UpdatesViewModel(vm, new Updater(new HttpClient(http), Path.Combine(_s.Work, "..", "updates")), "0.1.2",
+            Path.Combine(_s.Work, "..", "app"), kind) { StartInstaller = (f, a) => _installed.Add((f, a)) };
+    }
+
+    [Fact]
+    public Task Update_is_downloaded_then_installed_when_asked() => Ui(async () =>
+    {
+        MakeUpdates = vm => InstalledCopy(vm, InstallKind.Installer);
+        _w.Close(); await Open();
+        Assert.False(_w.FindControl<Border>("UpdateBar")!.IsVisible);
+        await _vm.Updates.CheckAsync();
+        _w.UpdateLayout();
+        Assert.True(_w.FindControl<Border>("UpdateBar")!.IsEffectivelyVisible);
+        Assert.Equal("Gitdrasil 0.1.5 is downloaded and ready to install.", _vm.Updates.BarText);
+        Shot("update-bar");
+        Assert.Empty(_installed);
+
+        Click(_w.FindControl<Button>("InstallUpdateButton")!);
+        var (file, args) = Assert.Single(_installed);
+        Assert.EndsWith("Gitdrasil-0.1.5-win-x64-setup.exe", file);
+        Assert.Equal("installer 0.1.5", File.ReadAllText(file));
+        Assert.Contains("/RELAUNCH=1", args);
+        Assert.False(_w.IsVisible); // closed, so the installer can replace the files
+        _w.Close(); await Open(); // the test's own window for the clean-up
+    });
+
+    [Fact]
+    public Task Automatic_updates_install_when_the_app_closes() => Ui(async () =>
+    {
+        MakeUpdates = vm => InstalledCopy(vm, InstallKind.Installer);
+        _w.Close(); await Open();
+        _vm.Updates.Mode = UpdatesViewModel.Automatic;
+        await Until(() => _vm.Updates.HasUpdate && !_vm.Updates.IsChecking, "update found");
+        Assert.Equal("Gitdrasil 0.1.5 is downloaded and installs when you close the app.", _vm.Updates.BarText);
+        Assert.Empty(_installed);
+        _w.Close();
+        var (_, args) = Assert.Single(_installed);
+        Assert.DoesNotContain("/RELAUNCH=1", args);
+        Assert.Equal(UpdateMode.Automatic, new SettingsStore(_s.SettingsFile).Load().Updates);
+        await Open();
+    });
+
+    [Fact]
+    public Task Portable_copies_and_updates_off_only_tell() => Ui(async () =>
+    {
+        MakeUpdates = vm => InstalledCopy(vm, InstallKind.Portable);
+        _w.Close(); await Open();
+        await _vm.Updates.CheckAsync();
+        Assert.Equal(("Gitdrasil 0.1.5 is available.", false), (_vm.Updates.BarText, _vm.Updates.CanInstall));
+
+        MakeUpdates = vm => InstalledCopy(vm, InstallKind.Installer);
+        _w.Close(); await Open();
+        _vm.Updates.Mode = UpdatesViewModel.Off;
+        await _vm.Updates.CheckAsync();
+        Assert.False(_vm.Updates.HasUpdate); // off: no automatic checks
+        await _vm.Updates.CheckAsync(manual: true);
+        Assert.Equal(("Gitdrasil 0.1.5 is available.", false), (_vm.Updates.BarText, _vm.Updates.CanInstall)); // told, not downloaded
+        _w.Close();
+        Assert.Empty(_installed);
+        await Open();
+    });
+
+    [Fact]
+    public Task Development_builds_never_update() => Ui(async () =>
+    {
+        Assert.Equal(InstallKind.Development, _vm.Updates.Kind);
+        Assert.False(_vm.Updates.CheckNowCommand.CanExecute(null));
+        await _vm.Updates.CheckAsync(manual: true);
+        Assert.False(_vm.Updates.HasUpdate);
     });
 }
