@@ -287,6 +287,8 @@ public partial class MainViewModel : ObservableObject
     public Func<string, Task> CopyText { get; set; } = _ => Task.CompletedTask;
     /// <summary>Set by the window: asks for a branch name, given the repository names and a validator.</summary>
     public Func<IReadOnlyList<string>, Func<string, Task<string?>>, Task<string?>> AskBranchName { get; set; } = (_, _) => Task.FromResult<string?>(null);
+    /// <summary>Set by the window: asks for a text, such as a stash message or a tag name. Null when cancelled.</summary>
+    public Func<Question, Task<Answer?>> Ask { get; set; } = _ => Task.FromResult<Answer?>(null);
     public Func<Uri, Task> OpenUri { get; set; } = _ => Task.CompletedTask;
     public Func<bool> IsDark { get; set; } = () => false;
     public event Action<string>? ThemeChanged;

@@ -34,7 +34,9 @@
     <Style Selector="Border.remote.bitbucket > TextBlock"><Setter Property="Foreground" Value="{DynamicResource BitbucketText}" /></Style>
     <Style Selector="Border.remote.github > TextBlock"><Setter Property="Foreground" Value="{DynamicResource GitHubText}" /></Style>
     <Style Selector="Border.remote.azure > TextBlock"><Setter Property="Foreground" Value="{DynamicResource AzureText}" /></Style>
+    <Style Selector="Border.branch"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Border.branch:pointerover"><Setter Property="Background" Value="{DynamicResource RowHover}" /></Style>
+    <Style Selector="Border.branch.chosen"><Setter Property="Background" Value="{DynamicResource RowSelected}" /></Style>
     <Style Selector="Border.diff.added"><Setter Property="Background" Value="{DynamicResource DiffAdded}" /></Style>
     <Style Selector="Border.diff.removed"><Setter Property="Background" Value="{DynamicResource DiffRemoved}" /></Style>
     <Style Selector="Border.diff.hunk"><Setter Property="Background" Value="{DynamicResource DiffHunk}" /></Style>
@@ -72,9 +74,35 @@
       </Grid>
     </DataTemplate>
     <DataTemplate x:Key="BranchTemplate" x:DataType="vm:BranchViewModel">
-      <Border Classes="branch" Background="Transparent" Padding="18,3,6,3" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
+      <Border Classes="branch" Padding="18,3,6,3" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
               ToolTip.Tip="{Binding Name, StringFormat='{}{0}&#10;Double-click to check out'}">
         <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="StashTemplate" x:DataType="vm:StashViewModel">
+      <Border Classes="branch" Classes.chosen="{Binding IsSelected}" Padding="18,3,6,3" CornerRadius="4" Tapped="OnRefTapped" ToolTip.Tip="{Binding Tip}">
+        <Border.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Pop" Command="{Binding Owner.PopStashCommand}" CommandParameter="{Binding}" />
+            <MenuItem Header="Apply (keep the stash)" Command="{Binding Owner.ApplyStashCommand}" CommandParameter="{Binding}" />
+            <Separator />
+            <MenuItem Header="Drop…" Command="{Binding Owner.DropStashCommand}" CommandParameter="{Binding}" />
+          </ContextMenu>
+        </Border.ContextMenu>
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
+      </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="TagTemplate" x:DataType="vm:TagViewModel">
+      <Border Classes="branch" Classes.chosen="{Binding IsSelected}" Padding="18,3,6,3" CornerRadius="4" Tapped="OnRefTapped" ToolTip.Tip="{Binding Tip}">
+        <Border.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Push to the remote" Command="{Binding Owner.PushTagCommand}" CommandParameter="{Binding}" />
+            <MenuItem Header="Copy name" Command="{Binding Owner.CopyTagNameCommand}" CommandParameter="{Binding}" />
+            <Separator />
+            <MenuItem Header="Delete…" Command="{Binding Owner.DeleteTagCommand}" CommandParameter="{Binding}" />
+          </ContextMenu>
+        </Border.ContextMenu>
+        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
       </Border>
     </DataTemplate>
   </Window.Resources>
@@ -309,6 +337,37 @@
                                       </StackPanel>
                                     </Button>
                                     <ItemsControl ItemsSource="{Binding RemoteBranches}" ItemTemplate="{StaticResource BranchTemplate}" IsVisible="{Binding ShowRemote}" />
+                                    <!-- Stashes and tags; a click shows their changes on the right -->
+                                    <StackPanel x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                      <DockPanel Margin="0,6,0,0">
+                                        <Button x:Name="StashButton" DockPanel.Dock="Right" Classes="flat" Content="+" Padding="6,0" Command="{Binding StashChangesCommand}"
+                                                ToolTip.Tip="Stash the changes" AutomationProperties.Name="Stash the changes" />
+                                        <Button x:Name="StashesToggle" Classes="flat" Command="{Binding ToggleStashesCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                          <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Panel Width="10">
+                                              <TextBlock Text="▶" FontSize="9" IsVisible="{Binding !ShowStashes}" VerticalAlignment="Center" Classes="muted" />
+                                              <TextBlock Text="▼" FontSize="9" IsVisible="{Binding ShowStashes}" VerticalAlignment="Center" Classes="muted" />
+                                            </Panel>
+                                            <TextBlock Classes="pane" Text="{Binding Stashes.Count, StringFormat='Stashes ({0})'}" />
+                                          </StackPanel>
+                                        </Button>
+                                      </DockPanel>
+                                      <ItemsControl ItemsSource="{Binding Stashes}" ItemTemplate="{StaticResource StashTemplate}" IsVisible="{Binding ShowStashes}" />
+                                      <DockPanel Margin="0,6,0,0">
+                                        <Button x:Name="TagButton" DockPanel.Dock="Right" Classes="flat" Content="+" Padding="6,0" Command="{Binding NewTagCommand}"
+                                                ToolTip.Tip="Tag the current commit" AutomationProperties.Name="Tag the current commit" />
+                                        <Button x:Name="TagsToggle" Classes="flat" Command="{Binding ToggleTagsCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                          <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Panel Width="10">
+                                              <TextBlock Text="▶" FontSize="9" IsVisible="{Binding !ShowTags}" VerticalAlignment="Center" Classes="muted" />
+                                              <TextBlock Text="▼" FontSize="9" IsVisible="{Binding ShowTags}" VerticalAlignment="Center" Classes="muted" />
+                                            </Panel>
+                                            <TextBlock Classes="pane" Text="{Binding Tags.Count, StringFormat='Tags ({0})'}" />
+                                          </StackPanel>
+                                        </Button>
+                                      </DockPanel>
+                                      <ItemsControl ItemsSource="{Binding Tags}" ItemTemplate="{StaticResource TagTemplate}" IsVisible="{Binding ShowTags}" />
+                                    </StackPanel>
                                   </StackPanel>
                                 </ScrollViewer>
                                 <GridSplitter Grid.Column="1" Grid.RowSpan="2" ResizeDirection="Columns" Background="Transparent" />

@@ -16,6 +16,9 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   Target branches are set in Preferences.
 - Expand a row (▶) to work in that repository:
   - Left: local branches (open) and remote branches (closed). Double-click one to check it out.
+    Below them, stashes and tags: click one to see its changes on the right. `+` stashes the changes (new files
+    included unless unticked) or tags the current commit (annotated when given a message). Right-click a stash to pop,
+    apply or drop it, and a tag to push, copy or delete it; deleting a tag keeps the copy already pushed.
   - Middle: staged and unstaged files. Double-click a file to move it to the other list; Ctrl/Shift+click selects several.
     Right-click offers stage/add, unstage, discard, open in the editor, open the file location, copy the path,
     add to `.gitignore`, stop tracking, and remove.
@@ -23,6 +26,7 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
 - Files open in the editor set in Preferences, or in VS Code when it is found, otherwise in the system's default app.
 - Repositories on the same branch share a colour; grey means only one repository is on that branch.
+- Every text box has a ✕ on the right while it has text, to empty it.
 
 ## Behaviour worth knowing
 

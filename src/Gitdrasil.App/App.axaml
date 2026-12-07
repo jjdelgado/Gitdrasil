@@ -3,6 +3,19 @@
              x:Class="Gitdrasil.App.App" Name="Gitdrasil">
   <Application.Styles>
     <FluentTheme />
+    <!-- Every text box gets a ✕ on the right while it has text (Program.cs empties the box on click). -->
+    <Style Selector="TextBox">
+      <Setter Property="InnerRightContent">
+        <Template>
+          <Button Classes="clearText" Focusable="False" IsTabStop="False" ToolTip.Tip="Clear"
+                  Background="Transparent" BorderThickness="0" Padding="6" Margin="0,0,2,0" Cursor="Hand"
+                  VerticalAlignment="Center"
+                  IsVisible="{Binding $parent[TextBox].Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Path Data="M0,0 L8,8 M8,0 L0,8" Stroke="{DynamicResource Muted}" StrokeThickness="1.5" Width="8" Height="8" />
+          </Button>
+        </Template>
+      </Setter>
+    </Style>
   </Application.Styles>
   <Application.Resources>
     <ResourceDictionary>

@@ -151,6 +151,16 @@ public sealed class UiTests : IDisposable
         _vm.BranchFilter = "FEAT"; Assert.Equal(["two"], Shown(_vm.Others));
         _vm.NameFilter = "on"; Assert.Empty(_vm.Others.Repos);
         _vm.BranchFilter = ""; Assert.Equal(["one"], Shown(_vm.Others));
+
+        // The ✕ shows only in a box with text, and empties it.
+        Button Cross(string box) => Find<Button>(b => b.Classes.Contains("clearText") &&
+                                                       b.FindAncestorOfType<TextBox>()?.Name == box).SingleOrDefault()!;
+        _w.UpdateLayout();
+        Assert.Null(Cross("BranchBox"));
+        Click(Cross("NameBox"));
+        Assert.Equal("", _vm.NameFilter);
+        Assert.Equal(["one", "two"], Shown(_vm.Others));
+        Assert.Null(Cross("NameBox"));
     });
 
     [Fact]
@@ -649,6 +659,68 @@ public sealed class UiTests : IDisposable
             var expected = (i % 2 == 0 ? "Staged · " : "Not staged · ") + "file.txt";
             await Until(() => r.Tree.DiffTitle == expected, $"diff follows the file, move {i + 1}: '{r.Tree.DiffTitle}'");
         }
+    });
+
+    /// <summary>Fills in the open question dialog and presses its button.</summary>
+    private async Task Answer(string text, string? second = null)
+    {
+        await Until(() => _w.OwnedWindows.Count == 1, "question dialog");
+        var dialog = _w.OwnedWindows.Single();
+        var boxes = dialog.GetVisualDescendants().OfType<TextBox>().ToList();
+        boxes.Single(b => b.Name == "AskBox").Text = text;
+        if (second != null) boxes.Single(b => b.Name == "AskSecondBox").Text = second;
+        dialog.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AskButton")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    }
+
+    [Fact]
+    public Task Stashes_and_tags_sit_under_the_branches() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        _s.Git(d, "config", "user.name", "t"); _s.Git(d, "config", "user.email", "t@example.invalid");
+        _s.Git(d, "config", "tag.gpgsign", "false");
+        Sandbox.Write(d, "file.txt", "changed\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.Tree.Unstaged.Count == 1, "changes listed");
+        await Task.Delay(700); // or the click joins the previous test's last one as a double-click
+
+        Click(Find<Button>(b => b.Name == "StashButton" && b.DataContext == r.Tree).Single());
+        await Answer("half done");
+        await Until(() => r.Tree.Stashes.Count == 1 && r.Tree.Unstaged.Count == 0, "stashed");
+        Click(Text("half done"));
+        await Until(() => r.Tree.DiffTitle == "Stash · half done", "stash diff");
+        Assert.Contains(r.Tree.Diff, l => l.IsHunk && l.Text == "file.txt");
+        Assert.Contains(r.Tree.Diff, l => l.IsAdded && l.Text == "changed");
+        Shot("stash");
+
+        r.Tree.PopStashCommand.Execute(r.Tree.Stashes[0]);
+        await Until(() => r.Tree.Stashes.Count == 0 && r.Tree.Unstaged.Count == 1, "popped");
+        Assert.Equal("", r.Tree.DiffTitle); // the stash is gone, and its diff with it
+        Assert.Equal("changed\n", File.ReadAllText(Path.Combine(d, "file.txt")).ReplaceLineEndings("\n"));
+
+        Click(Find<Button>(b => b.Name == "TagButton" && b.DataContext == r.Tree).Single());
+        await Answer("bad name");
+        await Until(() => _w.OwnedWindows.Single().GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text?.StartsWith("Tag names cannot") == true),
+            "name refused, dialog still open");
+        await Answer("v1.0", "First release");
+        await Until(() => r.Tree.Tags.Count == 1 && _w.OwnedWindows.Count == 0, "tagged");
+        Click(Find<Button>(b => b.Name == "TagsToggle" && b.DataContext == r.Tree).Single()); // tags start closed
+        Click(Text("v1.0"));
+        await Until(() => r.Tree.DiffTitle == "Tag · v1.0", "tag diff");
+        Assert.Equal("Tag: First release", r.Tree.Diff[0].Text);
+        Shot("tag");
+
+        // A file takes the diff pane back.
+        Click(Text("file.txt"));
+        await Until(() => r.Tree.DiffTitle == "Not staged · file.txt", "file diff");
+        Assert.False(r.Tree.Tags[0].IsSelected);
+
+        r.Tree.DeleteTagCommand.Execute(r.Tree.Tags[0]);
+        await Until(() => _w.OwnedWindows.Count == 1, "confirmation");
+        _w.OwnedWindows.Single().Close(true);
+        await Until(() => r.Tree.Tags.Count == 0, "tag deleted");
     });
 
     private readonly List<(string File, IReadOnlyList<string> Args)> _installed = [];
