@@ -25,6 +25,7 @@ public partial class MainWindow : Window
         vm.IsDark = () => ActualThemeVariant == ThemeVariant.Dark;
         vm.Confirm = ConfirmAsync;
         vm.AskBranchName = AskBranchNameAsync;
+        vm.Ask = AskAsync;
         vm.OpenUri = async u => await Launcher.LaunchUriAsync(u);
         vm.CopyText = async t => { if (Clipboard is { } c) await c.SetTextAsync(t); };
         vm.ThemeChanged += ApplyTheme;
@@ -179,6 +180,48 @@ public partial class MainWindow : Window
         };
         no.Click += (_, _) => dialog.Close(null);
         return await dialog.ShowDialog<string?>(this);
+    }
+
+    private async Task<Answer?> AskAsync(Question q)
+    {
+        var box = new TextBox { Name = "AskBox", PlaceholderText = q.Placeholder };
+        var second = new TextBox { Name = "AskSecondBox", PlaceholderText = q.SecondPlaceholder, IsVisible = q.SecondPlaceholder != null,
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 64 };
+        var option = new CheckBox { Name = "AskOption", Content = q.Option, IsChecked = q.OptionValue, IsVisible = q.Option != null };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Danger") };
+        var yes = new Button { Name = "AskButton", Content = q.Action, IsDefault = true, Classes = { "accent" } };
+        var no = new Button { Content = "Cancel", IsCancel = true };
+        var dialog = new Window
+        {
+            Title = "Gitdrasil", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, RequestedThemeVariant = ActualThemeVariant,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20), Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = q.Title, FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = q.Text, TextWrapping = TextWrapping.Wrap },
+                    box, second, option, error,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { no, yes } },
+                },
+            },
+        };
+        dialog.Opened += (_, _) => box.Focus();
+        yes.Click += async (_, _) =>
+        {
+            var text = (box.Text ?? "").Trim();
+            error.Text = q.Validate == null ? null : await q.Validate(text);
+            if (string.IsNullOrEmpty(error.Text)) dialog.Close(new Answer(text, second.Text ?? "", option.IsChecked == true));
+        };
+        no.Click += (_, _) => dialog.Close(null);
+        return await dialog.ShowDialog<Answer?>(this);
+    }
+
+    /// <summary>A click on a stash or tag shows its changes.</summary>
+    private async void OnRefTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: RefViewModel r }) await r.Owner.ShowAsync(r);
     }
 
     private async Task<bool> ConfirmAsync(string title, string text, string action)

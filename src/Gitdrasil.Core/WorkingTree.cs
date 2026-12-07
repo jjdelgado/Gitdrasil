@@ -66,8 +66,11 @@ public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? 
 {
     public const int MaxLines = 5000;
 
-    /// <summary>Parses unified diff output, numbering the lines on both sides.</summary>
-    public static List<DiffLine> Parse(string diff)
+    /// <summary>
+    /// Parses unified diff output, numbering the lines on both sides. With several files, each starts with
+    /// a header line naming it.
+    /// </summary>
+    public static List<DiffLine> Parse(string diff, bool fileNames = false)
     {
         var list = new List<DiffLine>();
         int o = 0, n = 0;
@@ -94,18 +97,31 @@ public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? 
             else if (l.StartsWith(' ')) list.Add(new(DiffKind.Context, l[1..], o++, n++));
             else if (l.StartsWith('\\')) list.Add(new(DiffKind.Note, l.TrimStart('\\', ' ')));
             else if (l.StartsWith("diff --git")) inHunk = false;
+            if (fileNames && l.StartsWith("diff --git ")) list.Add(new(DiffKind.Header, FileName(l["diff --git ".Length..])));
         }
         return list;
+    }
+
+    /// <summary>The new name from "a/old b/new"; names may contain spaces, so equal halves are tried first.</summary>
+    private static string FileName(string ab)
+    {
+        var half = (ab.Length - 1) / 2;
+        if (ab.Length % 2 == 1 && ab.StartsWith("a/") && ab[half] == ' ' && ab[(half + 1)..] == "b/" + ab[2..half]) return ab[2..half];
+        var b = ab.LastIndexOf(" b/", StringComparison.Ordinal);
+        return b >= 0 ? ab[(b + 3)..] : ab;
     }
 }
 
 /// <summary>Staging, discarding, committing and pushing in one repository.</summary>
-public sealed class WorkingTree(string path, GitRunner git)
+public sealed partial class WorkingTree(string path, GitRunner git)
 {
     private static readonly TimeSpan NetworkTimeout = TimeSpan.FromMinutes(5);
     public string Path { get; } = path;
 
     private Task<GitResult> Git(params string[] args) => git.RunAsync(Path, ["-c", "core.quotepath=false", .. args]);
+    private Task<GitResult> GitWithInput(string input, params string[] args) => git.RunAsync(Path, args, input: input);
+    private Task<GitResult> GitOnNetwork(bool interactive, CancellationToken ct, params string[] args) =>
+        git.RunAsync(Path, ["-c", "gc.auto=0", .. args], interactive, NetworkTimeout, ct);
 
     public async Task<(List<FileChange>? Files, string Error)> GetChangesAsync()
     {
@@ -244,12 +260,11 @@ public sealed class WorkingTree(string path, GitRunner git)
         string[] args = ["push"];
         if (!hasUpstream)
         {
-            var remotes = (await Git("remote").ConfigureAwait(false)).StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            var remote = remotes.Contains("origin") ? "origin" : remotes.Length == 1 ? remotes[0] : null;
-            if (remote == null) return OpResult.Skip(remotes.Length == 0 ? "No remote to push to" : "Several remotes and no origin: push from a console");
-            args = ["push", "-u", remote, "HEAD"];
+            var remote = await PushRemoteAsync().ConfigureAwait(false);
+            if (remote.Error is { } error) return OpResult.Skip(error);
+            args = ["push", "-u", remote.Name!, "HEAD"];
         }
-        var r = await git.RunAsync(Path, ["-c", "gc.auto=0", .. args], interactive, NetworkTimeout, ct).ConfigureAwait(false);
+        var r = await GitOnNetwork(interactive, ct, args).ConfigureAwait(false);
         return r.Ok ? OpResult.Ok(hasUpstream ? $"Pushed {branch}" : $"Pushed {branch} and set its upstream") : OpResult.Fail(r);
     }
 

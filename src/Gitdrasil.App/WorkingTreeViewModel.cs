@@ -106,6 +106,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         CommitAndPushCommand.NotifyCanExecuteChanged();
         if (Focused != null && !Staged.Contains(Focused) && !Unstaged.Contains(Focused)) Focused = null;
         else await LoadDiffAsync();
+        await LoadRefsAsync();
     }
 
     /// <summary>Updates the list in place, so the selection survives a reload.</summary>
@@ -145,13 +146,17 @@ public partial class WorkingTreeViewModel : ObservableObject
         if (items.IndexOf(file) is var i and >= 0) { list.Clear(); list.Select(i); }
     }
 
-    partial void OnFocusedChanged(FileChangeViewModel? value) => _ = LoadDiffAsync();
+    partial void OnFocusedChanged(FileChangeViewModel? value)
+    {
+        if (value != null && _shownKey != null) HideRef(); // a file takes the diff pane back from a stash or tag
+        _ = LoadDiffAsync();
+    }
 
     private async Task LoadDiffAsync()
     {
         var version = ++_diffVersion;
         var f = Focused;
-        if (f == null) { (Diff, DiffTitle) = ([], ""); return; }
+        if (f == null) { if (_shownKey == null) (Diff, DiffTitle) = ([], ""); return; }
         List<DiffLine> lines;
         try { lines = await _tree.GetDiffAsync(f.Change, f.InStaged); }
         catch (Exception e) when (e is IOException or InvalidOperationException) { lines = [new(DiffKind.Note, e.Message)]; }
