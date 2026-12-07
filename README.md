@@ -26,6 +26,7 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
 - Files open in the editor set in Preferences, or in VS Code when it is found, otherwise in the system's default app.
 - Repositories on the same branch share a colour; grey means only one repository is on that branch.
+- Every text box has a ✕ on the right while it has text, to empty it.
 
 ## Behaviour worth knowing
 

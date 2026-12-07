@@ -151,6 +151,16 @@ public sealed class UiTests : IDisposable
         _vm.BranchFilter = "FEAT"; Assert.Equal(["two"], Shown(_vm.Others));
         _vm.NameFilter = "on"; Assert.Empty(_vm.Others.Repos);
         _vm.BranchFilter = ""; Assert.Equal(["one"], Shown(_vm.Others));
+
+        // The ✕ shows only in a box with text, and empties it.
+        Button Cross(string box) => Find<Button>(b => b.Classes.Contains("clearText") &&
+                                                       b.FindAncestorOfType<TextBox>()?.Name == box).SingleOrDefault()!;
+        _w.UpdateLayout();
+        Assert.Null(Cross("BranchBox"));
+        Click(Cross("NameBox"));
+        Assert.Equal("", _vm.NameFilter);
+        Assert.Equal(["one", "two"], Shown(_vm.Others));
+        Assert.Null(Cross("NameBox"));
     });
 
     [Fact]

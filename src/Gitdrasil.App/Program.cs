@@ -1,5 +1,7 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.VisualTree;
 using Avalonia.Markup.Xaml;
 using Gitdrasil.Core;
 
@@ -16,7 +18,21 @@ public static class Program
 
 public class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    private static bool _clearing;
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        if (_clearing) return;
+        _clearing = true;
+        // The ✕ that App.axaml puts in every text box: empties it and leaves the caret there.
+        Button.ClickEvent.AddClassHandler<Button>((b, _) =>
+        {
+            if (!b.Classes.Contains("clearText") || b.FindAncestorOfType<TextBox>() is not { } box) return;
+            box.Clear();
+            box.Focus();
+        });
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
