@@ -59,6 +59,53 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("origin/feature/remote-only", _s.Git(d, "rev-parse", "--abbrev-ref", "@{u}"));
     }
 
+    private string MergeRepo()
+    {
+        var d = _s.Clone("r");
+        _s.Git(d, "config", "user.name", "t"); _s.Git(d, "config", "user.email", "t@example.invalid");
+        _s.Git(d, "config", "commit.gpgsign", "false");
+        return d;
+    }
+
+    private static Branch Local(string name, bool current = false) => new(name, name, false, current);
+
+    [Fact]
+    public async Task Merge_fast_forwards_makes_a_merge_commit_and_skips_when_nothing_is_new()
+    {
+        var d = MergeRepo();
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "a.txt", "a"); _s.Git(d, "checkout", "-q", "master");
+
+        var r = await _s.Repo(d).MergeAsync(Local("feature/a"));
+        Assert.Equal((Outcome.Success, "Merged feature/a into master"), (r.Outcome, r.Message));
+        Assert.Equal(_s.Git(d, "rev-parse", "feature/a"), _s.Git(d, "rev-parse", "HEAD")); // fast-forward
+        Assert.Equal(Outcome.Skipped, (await _s.Repo(d).MergeAsync(Local("feature/a"))).Outcome);
+        Assert.Equal(Outcome.Skipped, (await _s.Repo(d).MergeAsync(Local("master", current: true))).Outcome);
+
+        _s.Push("r", "server.txt", "s"); _s.Git(d, "fetch", "-q");
+        r = await _s.Repo(d).MergeAsync(new Branch("origin/master", "master", true, false));
+        Assert.Equal(Outcome.Success, r.Outcome);
+        Assert.Equal(3, _s.Git(d, "rev-list", "--parents", "-n1", "HEAD").Split(' ').Length); // a merge commit: two parents
+        Assert.True(File.Exists(Path.Combine(d, "server.txt")) && File.Exists(Path.Combine(d, "a.txt")));
+    }
+
+    [Fact]
+    public async Task A_conflicting_merge_is_undone_and_a_detached_head_is_skipped()
+    {
+        var d = MergeRepo();
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "file.txt", "theirs"); _s.Git(d, "checkout", "-q", "master");
+        _s.Commit(d, "file.txt", "mine");
+        var before = _s.Git(d, "rev-parse", "HEAD");
+
+        var r = await _s.Repo(d).MergeAsync(Local("feature/a"));
+        Assert.Equal((Outcome.Failed, "Merging feature/a conflicts in file.txt; the merge was undone"), (r.Outcome, r.Message));
+        Assert.Equal(before, _s.Git(d, "rev-parse", "HEAD"));
+        Assert.Equal("", _s.Git(d, "status", "--porcelain"));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(d, "file.txt")));
+
+        _s.Git(d, "checkout", "-q", "--detach");
+        Assert.Equal(Outcome.Skipped, (await _s.Repo(d).MergeAsync(Local("feature/a"))).Outcome);
+    }
+
     [Fact]
     public async Task Checkout_never_discards_conflicting_local_changes()
     {

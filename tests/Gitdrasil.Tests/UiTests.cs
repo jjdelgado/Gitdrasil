@@ -723,6 +723,48 @@ public sealed class UiTests : IDisposable
         await Until(() => r.Tree.Tags.Count == 0, "tag deleted");
     });
 
+    [Fact]
+    public Task Branch_menu_checks_out_and_merges() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        _s.Git(d, "config", "user.name", "t"); _s.Git(d, "config", "user.email", "t@example.invalid");
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "a.txt", "a"); _s.Git(d, "checkout", "-q", "master");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.LocalBranches.Count == 2, "branches listed");
+
+        Border Branch(string name) => Find<Border>(b => b.DataContext is BranchViewModel v && v.Name == name).First();
+        List<MenuItem> OpenMenu(string name)
+        {
+            var b = Branch(name);
+            var p = b.TranslatePoint(new Point(8, b.Bounds.Height / 2), _w)!.Value;
+            _w.MouseDown(p, MouseButton.Right); _w.MouseUp(p, MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(b.ContextMenu!.IsOpen);
+            return b.ContextMenu.Items.OfType<MenuItem>().ToList();
+        }
+
+        var menu = OpenMenu("master"); // the current branch: nothing to do
+        Assert.Equal(["Check out", "Merge into master…"], menu.Select(m => m.Header));
+        Assert.All(menu, m => Assert.False(m.IsEffectivelyEnabled));
+        Branch("master").ContextMenu!.Close();
+
+        menu = OpenMenu("feature/a");
+        Shot("branch-menu");
+        Assert.All(menu, m => Assert.True(m.IsEffectivelyEnabled));
+        menu[1].Command!.Execute(menu[1].CommandParameter);
+        await Until(() => _w.OwnedWindows.Count == 1, "asks before merging");
+        _w.OwnedWindows.Single().Close(true);
+        await Until(() => r.Message == "Merged feature/a into master", "merged");
+        Assert.True(File.Exists(Path.Combine(d, "a.txt")));
+
+        Click(Find<Button>(b => b.Name == "RemoteToggle" && b.DataContext == r).Single()); // remote branches start closed
+        menu = OpenMenu("origin/feature/remote-only");
+        menu[0].Command!.Execute(menu[0].CommandParameter);
+        await Until(() => r.BranchName == "feature/remote-only", "checked out");
+    });
+
     private readonly List<(string File, IReadOnlyList<string> Args)> _installed = [];
 
     /// <summary>An installed 0.1.2 that finds 0.1.5 on a fake GitHub.</summary>

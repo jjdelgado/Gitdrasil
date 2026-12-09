@@ -101,6 +101,31 @@ public sealed class GitRepo(string path, GitRunner git)
         return r.Ok ? OpResult.Ok($"On {b.LocalName}") : OpResult.Fail(r);
     }
 
+    /// <summary>
+    /// Merges a branch into the checked-out one: a fast-forward when possible, otherwise a merge commit with git's
+    /// default message. A merge that conflicts is undone, so the repository is left as it was.
+    /// </summary>
+    public async Task<OpResult> MergeAsync(Branch b)
+    {
+        if (b.IsCurrent) return OpResult.Skip($"{b.Name} is the current branch");
+        var head = await Git("symbolic-ref", "-q", "--short", "HEAD").ConfigureAwait(false);
+        if (!head.Ok) return OpResult.Skip("Not on a branch: check out the branch to merge into first");
+        var current = head.StdOut.Trim();
+        async Task<string> Head() => (await Git("rev-parse", "HEAD").ConfigureAwait(false)).StdOut.Trim();
+        var before = await Head();
+        var r = await Git("merge", "--no-edit", (b.IsRemote ? "refs/remotes/" : "refs/heads/") + b.Name).ConfigureAwait(false);
+        if (r.Ok)
+            return await Head() == before // compared, not read from git's output, which may be translated
+                ? OpResult.Skip($"{current} already has everything in {b.Name}")
+                : OpResult.Ok($"Merged {b.Name} into {current}");
+        var conflicts = (await Git("diff", "--name-only", "--diff-filter=U").ConfigureAwait(false)).StdOut
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (conflicts.Length == 0) return OpResult.Fail(r); // refused before starting, e.g. changes in the way
+        await Git("merge", "--abort").ConfigureAwait(false);
+        var files = conflicts.Length <= 3 ? string.Join(", ", conflicts) : $"{conflicts.Length} files";
+        return new OpResult(Outcome.Failed, $"Merging {b.Name} conflicts in {files}; the merge was undone");
+    }
+
     /// <summary>Creates a branch at the current commit and switches to it. Uncommitted changes come along.</summary>
     public async Task<OpResult> CreateBranchAsync(string name)
     {
