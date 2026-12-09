@@ -75,7 +75,14 @@
     </DataTemplate>
     <DataTemplate x:Key="BranchTemplate" x:DataType="vm:BranchViewModel">
       <Border Classes="branch" Padding="18,3,6,3" CornerRadius="4" DoubleTapped="OnBranchDoubleTapped"
-              ToolTip.Tip="{Binding Name, StringFormat='{}{0}&#10;Double-click to check out'}">
+              ToolTip.Tip="{Binding Name, StringFormat='{}{0}&#10;Double-click to check out, right-click for more'}">
+        <Border.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Check out" Command="{Binding Repo.Main.CheckoutCommand}" CommandParameter="{Binding}" IsEnabled="{Binding !IsCurrent}" />
+            <MenuItem Header="{Binding Repo.BranchName, StringFormat='Merge into {0}…'}" Command="{Binding Repo.Main.MergeCommand}"
+                      CommandParameter="{Binding}" IsEnabled="{Binding !IsCurrent}" />
+          </ContextMenu>
+        </Border.ContextMenu>
         <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
       </Border>
     </DataTemplate>

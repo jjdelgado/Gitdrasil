@@ -881,10 +881,23 @@ public partial class MainViewModel : ObservableObject
         return result.Outcome;
     }
 
+    [RelayCommand]
     public async Task CheckoutAsync(BranchViewModel b)
     {
         if (b.IsCurrent) return;
         await RunOnRowAsync(b.Repo, () => b.Repo.Repo.CheckoutAsync(b.Branch));
+    }
+
+    /// <summary>Branch menu: merges the branch into the checked-out one, after asking.</summary>
+    [RelayCommand]
+    public async Task MergeAsync(BranchViewModel b)
+    {
+        if (b.IsCurrent) return;
+        var into = b.Repo.BranchName;
+        if (!await Confirm($"Merge {b.Name} into {into}?",
+                $"{b.Repo.Name}: the commits of {b.Name} are added to {into}, with a merge commit when needed. " +
+                "Nothing is pushed. If the merge conflicts, it is undone.", "Merge")) return;
+        await RunOnRowAsync(b.Repo, () => b.Repo.Repo.MergeAsync(b.Branch));
     }
 
     /// <summary>Runs one operation on one repository, with its result on the row and in the status bar.</summary>

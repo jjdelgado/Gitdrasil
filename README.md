@@ -15,7 +15,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   pull requests from other branches, `PR ?` means it could not be checked (the tooltip says why).
   Target branches are set in Preferences.
 - Expand a row (▶) to work in that repository:
-  - Left: local branches (open) and remote branches (closed). Double-click one to check it out.
+  - Left: local branches (open) and remote branches (closed). Double-click one to check it out, or right-click it to
+    check it out or merge it into the current branch (after asking; nothing is pushed, and a merge that conflicts is undone).
     Below them, stashes and tags: click one to see its changes on the right. `+` stashes the changes (new files
     included unless unticked) or tags the current commit (annotated when given a message). Right-click a stash to pop,
     apply or drop it, and a tag to push, copy or delete it; deleting a tag keeps the copy already pushed.
