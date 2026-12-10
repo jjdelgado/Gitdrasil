@@ -99,6 +99,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         finally { _loadGate.Release(); }
         StagedTitle = $"Staged ({Staged.Count})";
         UnstagedTitle = $"Changes ({Unstaged.Count})";
+        ChangesTabTitle = $"Changes ({Staged.Count + Unstaged.Count})";
         OnPropertyChanged(nameof(HasStaged));
         OnPropertyChanged(nameof(HasUnstaged));
         PushLabel = Row.Ahead > 0 ? $"Push ↑{Row.Ahead}" : "Push";
@@ -107,6 +108,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         if (Focused != null && !Staged.Contains(Focused) && !Unstaged.Contains(Focused)) Focused = null;
         else await LoadDiffAsync();
         await LoadRefsAsync();
+        if (ShowHistory) await LoadHistoryAsync(); // a commit, pull or checkout changes it too
     }
 
     /// <summary>Updates the list in place, so the selection survives a reload.</summary>
@@ -154,6 +156,7 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     private async Task LoadDiffAsync()
     {
+        if (ShowHistory) return; // the diff pane belongs to the history until the Changes tab is back
         var version = ++_diffVersion;
         var f = Focused;
         if (f == null) { if (_shownKey == null) (Diff, DiffTitle) = ([], ""); return; }

@@ -178,6 +178,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
 
     public void Paint(int? colour, bool dark)
     {
+        _tree?.RepaintHistory(dark);
         IsShared = colour != null;
         if (colour is { } c)
         {

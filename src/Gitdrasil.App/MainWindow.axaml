@@ -46,6 +46,15 @@
     <Style Selector="ListBox.diff ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
     <Style Selector="TextBlock.pane"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="12.5" /></Style>
     <Style Selector="Button.small"><Setter Property="Padding" Value="8,1" /><Setter Property="FontSize" Value="12" /><Setter Property="MinHeight" Value="0" /></Style>
+    <!-- Changes | History tabs above the middle column -->
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0,0,0,2" /><Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" /><Setter Property="Padding" Value="2,2,2,3" /><Setter Property="FontSize" Value="12.5" /><Setter Property="Foreground" Value="{DynamicResource Muted}" />
+    </Style>
+    <Style Selector="Button.tab.on"><Setter Property="BorderBrush" Value="{DynamicResource AzureFill}" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Button.tab.on /template/ ContentPresenter"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="Border.label"><Setter Property="BorderThickness" Value="0" /></Style>
+    <Style Selector="Border.label.tip"><Setter Property="BorderThickness" Value="1" /></Style>
   </Window.Styles>
 
   <Window.Resources>
@@ -85,6 +94,43 @@
         </Border.ContextMenu>
         <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
       </Border>
+    </DataTemplate>
+    <DataTemplate x:Key="CommitTemplate" x:DataType="vm:CommitViewModel">
+      <StackPanel>
+        <Border Classes="branch" Classes.chosen="{Binding IsChosen}" Padding="4,3" CornerRadius="4" Tapped="OnCommitTapped" ToolTip.Tip="{Binding Tip}">
+          <Grid ColumnDefinitions="14,Auto,*,Auto,Auto">
+            <TextBlock Text="▶" FontSize="9" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding !IsExpanded}" />
+            <TextBlock Text="▼" FontSize="9" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding IsExpanded}" />
+            <Border Grid.Column="1" Classes="label" Classes.tip="{Binding IsTip}" IsVisible="{Binding HasLabel}" Background="{Binding LabelFill}"
+                    BorderBrush="{Binding LabelText}" CornerRadius="4" Padding="5,0" Margin="0,0,6,0" MaxWidth="150" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Label}" Foreground="{Binding LabelText}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+            </Border>
+            <TextBlock Grid.Column="2" Text="{Binding Subject}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="3" Text="{Binding TagsText}" IsVisible="{Binding HasTags}" FontSize="11.5" Foreground="{DynamicResource Warn}"
+                       Margin="6,0,0,0" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="4" Text="{Binding Age}" Classes="muted" FontSize="12" Margin="8,0,2,0" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+        <StackPanel IsVisible="{Binding IsExpanded}" Margin="18,2,4,8" Spacing="2">
+          <SelectableTextBlock Text="{Binding Info}" FontFamily="{StaticResource Mono}" FontSize="11.5" Foreground="{DynamicResource Muted}" />
+          <SelectableTextBlock Text="{Binding Body}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                               IsVisible="{Binding Body, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding BranchesText}" FontSize="12" Classes="muted" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Files}" Margin="0,2,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:CommitFileViewModel">
+                <Border Classes="branch" Classes.chosen="{Binding IsChosen}" Padding="4,2" CornerRadius="4" Tapped="OnCommitFileTapped" ToolTip.Tip="{Binding Tip}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{Binding Letter}" Width="12" Classes="muted" FontFamily="{StaticResource Mono}" FontSize="12" />
+                    <TextBlock Text="{Binding Name}" FontSize="12.5" />
+                    <TextBlock Text="{Binding Folder}" Classes="muted" FontSize="12" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="StashTemplate" x:DataType="vm:StashViewModel">
       <Border Classes="branch" Classes.chosen="{Binding IsSelected}" Padding="18,3,6,3" CornerRadius="4" Tapped="OnRefTapped" ToolTip.Tip="{Binding Tip}">
@@ -380,7 +426,30 @@
                                 <GridSplitter Grid.Column="1" Grid.RowSpan="2" ResizeDirection="Columns" Background="Transparent" />
 
                                 <!-- Staged and unstaged files -->
-                                <Grid Grid.Column="2" RowDefinitions="Auto,*,6,Auto,*" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                <DockPanel Grid.Column="2" Grid.RowSpan="{Binding DiffRows}" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                  <DockPanel DockPanel.Dock="Top" Height="28" Margin="4,0,0,6">
+                                    <ComboBox x:Name="HistoryScope" DockPanel.Dock="Right" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}"
+                                              IsVisible="{Binding ShowHistory}" MinHeight="0" Height="26" Padding="8,0" FontSize="12.5" MaxWidth="240"
+                                              ToolTip.Tip="Whose commits to show" />
+                                    <StackPanel Orientation="Horizontal" Spacing="14">
+                                      <Button x:Name="ChangesTab" Classes="tab" Classes.on="{Binding ShowChanges}" Content="{Binding ChangesTabTitle}" Command="{Binding ShowChangesTabCommand}" />
+                                      <Button x:Name="HistoryTab" Classes="tab" Classes.on="{Binding ShowHistory}" Content="History" Command="{Binding ShowHistoryTabCommand}" />
+                                    </StackPanel>
+                                  </DockPanel>
+                                  <Panel>
+                                  <!-- History: a timeline; a commit opens in place with its message and files -->
+                                  <DockPanel IsVisible="{Binding ShowHistory}">
+                                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding HistoryNote}" Classes="muted" FontSize="12" Margin="4,4,0,0"
+                                               IsVisible="{Binding HistoryNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
+                                      <ScrollViewer>
+                                        <ItemsControl x:Name="CommitList" ItemsSource="{Binding Commits}" ItemTemplate="{StaticResource CommitTemplate}" Margin="4">
+                                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        </ItemsControl>
+                                      </ScrollViewer>
+                                    </Border>
+                                  </DockPanel>
+                                <Grid IsVisible="{Binding ShowChanges}" RowDefinitions="Auto,*,6,Auto,*">
                                   <DockPanel Margin="4,0,0,4">
                                     <Button DockPanel.Dock="Right" Classes="small" Content="Unstage all" Command="{Binding UnstageAllCommand}" IsVisible="{Binding HasStaged}" />
                                     <TextBlock x:Name="StagedTitle" Classes="pane" Text="{Binding StagedTitle}" VerticalAlignment="Center" />
@@ -397,11 +466,13 @@
                                            ItemTemplate="{StaticResource FileTemplate}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource Card}">
                                   </ListBox>
                                 </Grid>
+                                  </Panel>
+                                </DockPanel>
                                 <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="Transparent" />
 
                                 <!-- Diff of the chosen file; empty when none is chosen -->
-                                <DockPanel Grid.Column="4" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
-                                  <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" Classes="pane" Text="{Binding DiffTitle}" Margin="4,0,0,4" Height="22"
+                                <DockPanel Grid.Column="4" Grid.RowSpan="{Binding DiffRows}" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                  <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" Classes="pane" Text="{Binding DiffTitle}" Margin="4,0,0,6" Height="28" Padding="0,6,0,0"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                   <ListBox x:Name="DiffList" Classes="diff" ItemsSource="{Binding Diff}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4"
                                            ScrollViewer.HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Card}">
@@ -422,7 +493,7 @@
 
                                 <!-- Commit -->
                                 <Grid Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Margin="0,8,0,0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
-                                      x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
+                                      x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}" IsVisible="{Binding ShowChanges}">
                                   <TextBox x:Name="CommitMessage" Text="{Binding Message}" AcceptsReturn="True" TextWrapping="Wrap" Height="64"
                                            PlaceholderText="Commit message (Ctrl+Enter to commit)" KeyDown="OnCommitKeyDown" />
                                   <StackPanel Grid.Column="1" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Top">
