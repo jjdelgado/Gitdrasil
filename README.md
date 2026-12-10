@@ -20,7 +20,10 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
     Below them, stashes and tags: click one to see its changes on the right. `+` stashes the changes (new files
     included unless unticked) or tags the current commit (annotated when given a message). Right-click a stash to pop,
     apply or drop it, and a tag to push, copy or delete it; deleting a tag keeps the copy already pushed.
-  - Middle: staged and unstaged files. Double-click a file to move it to the other list; Ctrl/Shift+click selects several.
+  - Middle, *History* tab: the commits of this branch, of the main branch, or of all branches (each labelled with its
+    branch, outlined on the branch's latest commit). Click a commit to open it: its message, branches and files, with
+    all its changes on the right; click a file for just that file. The latest 500 commits are listed.
+  - Middle, *Changes* tab: staged and unstaged files. Double-click a file to move it to the other list; Ctrl/Shift+click selects several.
     Right-click offers stage/add, unstage, discard, open in the editor, open the file location, copy the path,
     add to `.gitignore`, stop tracking, and remove.
   - Right: the changes in the selected file.

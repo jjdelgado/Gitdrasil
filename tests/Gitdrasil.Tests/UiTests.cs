@@ -765,6 +765,59 @@ public sealed class UiTests : IDisposable
         await Until(() => r.BranchName == "feature/remote-only", "checked out");
     });
 
+    [Fact]
+    public Task History_tab_opens_commits_and_files_and_labels_branches() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        _s.Git(d, "config", "user.name", "t"); _s.Git(d, "config", "user.email", "t@example.invalid");
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "a.txt", "a"); _s.Git(d, "commit", "-q", "--amend", "-m", "On the feature");
+        _s.Git(d, "checkout", "-q", "master"); _s.Commit(d, "m.txt", "m"); _s.Git(d, "commit", "-q", "--amend", "-m", "On master");
+        Sandbox.Write(d, "file.txt", "changed\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        var t = r.Tree;
+        await Until(() => t.Unstaged.Count == 1, "changes listed");
+        Assert.Equal("Changes (1)", t.ChangesTabTitle);
+        await Task.Delay(700); // or the first click joins the previous test's last one as a double-click
+
+        Border Commit(string subject) => Find<Border>(b => b.DataContext is CommitViewModel c && c.Subject == subject && b.Classes.Contains("branch")).First();
+        Click(Find<Button>(b => b.Name == "HistoryTab" && b.DataContext == t).Single());
+        await Until(() => t.Commits.Count == 2, "history of this branch");
+        Assert.Equal(["On master", "1"], t.Commits.Select(c => c.Subject));
+        Assert.Equal(["This branch · master", "All branches"], t.Scopes.Select(s => s.Label)); // on master: no separate main entry
+        Assert.False(Find<TextBox>(b => b.Name == "CommitMessage").Any()); // the commit box is for Changes only
+
+        Click(Commit("On master"));
+        await Until(() => t.DiffTitle.EndsWith("· On master") && t.Commits[0].Files.Count == 1, "commit opened");
+        Assert.True(t.Commits[0].IsExpanded && t.Commits[0].IsChosen);
+        Assert.Contains(t.Diff, l => l.IsHunk && l.Text == "m.txt");
+        Click(Find<Border>(b => b.DataContext is CommitFileViewModel { Name: "m.txt" }).First());
+        await Until(() => t.DiffTitle.EndsWith("· m.txt"), "file of the commit");
+        Assert.True(t.Commits[0].Files[0].IsChosen);
+        Assert.False(t.Commits[0].IsChosen);
+        Shot("history");
+
+        t.Scope = t.Scopes.Single(s => s.Scope == HistoryScope.AllBranches);
+        await Until(() => t.Commits.Count == 3, "all branches");
+        var feature = t.Commits.Single(c => c.Subject == "On the feature");
+        Assert.True(feature.HasLabel && feature.IsTip);
+        Assert.Equal("feature/a", feature.Label);
+        Assert.Equal("master", t.Commits.Single(c => c.Subject == "1").Label);
+        Assert.True(t.Commits.Single(c => c.Subject == "On master").IsExpanded); // still open after the reload
+        await Until(() => t.Commits.Single(c => c.Subject == "On master").Files is [{ IsChosen: true }]
+                          && Find<TextBlock>(x => x.Text == "m.txt").Any(), "its files shown and the file still chosen");
+        Shot("history-all");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("history-dark"); _vm.Theme = "Light";
+
+        // Changes takes the diff pane back; History shows its file again.
+        Click(Find<Button>(b => b.Name == "ChangesTab" && b.DataContext == t).Single());
+        await Until(() => t.DiffTitle == "", "changes tab, nothing chosen");
+        Assert.True(Find<TextBox>(b => b.Name == "CommitMessage").Any());
+        Click(Find<Button>(b => b.Name == "HistoryTab" && b.DataContext == t).Single());
+        await Until(() => t.DiffTitle.EndsWith("· m.txt"), "history diff back");
+    });
+
     private readonly List<(string File, IReadOnlyList<string> Args)> _installed = [];
 
     /// <summary>An installed 0.1.2 that finds 0.1.5 on a fake GitHub.</summary>

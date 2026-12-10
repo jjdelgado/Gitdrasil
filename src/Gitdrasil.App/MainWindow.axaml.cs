@@ -142,6 +142,18 @@ public partial class MainWindow : Window
         else if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) _vm.ToggleSelection(r);
     }
 
+    private async void OnCommitTapped(object? sender, TappedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: CommitViewModel c }) await c.Owner.ToggleCommitAsync(c);
+    }
+
+    private async void OnCommitFileTapped(object? sender, TappedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: CommitFileViewModel f }) await f.Commit.Owner.ShowCommitFileAsync(f);
+    }
+
     private async void OnBranchDoubleTapped(object? sender, TappedEventArgs e)
     {
         e.Handled = true;

@@ -75,6 +75,7 @@ public partial class WorkingTreeViewModel
     {
         foreach (var r in Stashes.Concat<RefViewModel>(Tags)) r.IsSelected = r == item;
         _shownKey = item.Key;
+        ForgetHistoryDiff();
         StagedSelection.Clear();
         UnstagedSelection.Clear();
         Focused = null;
