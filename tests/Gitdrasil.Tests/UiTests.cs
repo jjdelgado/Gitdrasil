@@ -742,10 +742,10 @@ public sealed class UiTests : IDisposable
             _w.MouseDown(p, MouseButton.Right); _w.MouseUp(p, MouseButton.Right);
             Dispatcher.UIThread.RunJobs();
             Assert.True(b.ContextMenu!.IsOpen);
-            return b.ContextMenu.Items.OfType<MenuItem>().ToList();
+            return b.ContextMenu.Items.OfType<MenuItem>().Where(m => m.IsVisible).ToList();
         }
 
-        var menu = OpenMenu("master"); // the current branch: nothing to do
+        var menu = OpenMenu("master"); // the current branch: nothing to do (and a folder remote has no web page)
         Assert.Equal(["Check out", "Merge into master…"], menu.Select(m => m.Header));
         Assert.All(menu, m => Assert.False(m.IsEffectivelyEnabled));
         Branch("master").ContextMenu!.Close();
@@ -763,6 +763,26 @@ public sealed class UiTests : IDisposable
         menu = OpenMenu("origin/feature/remote-only");
         menu[0].Command!.Execute(menu[0].CommandParameter);
         await Until(() => r.BranchName == "feature/remote-only", "checked out");
+
+        // On a hosting service, the menu opens the branch's page where it is pushed.
+        Uri? opened = null;
+        _vm.OpenUri = u => { opened = u; return Task.CompletedTask; };
+        _s.Git(d, "remote", "set-url", "origin", "https://github.com/someone/app.git");
+        _s.Git(d, "branch", "local-only");
+        await r.LoadRemoteAsync(); await r.LoadBranchesAsync();
+        await Until(() => Find<Border>(b => b.DataContext is BranchViewModel { Name: "local-only" }).Any(), "branch listed");
+        menu = OpenMenu("feature/a");
+        Assert.Equal("Open in GitHub", menu[^1].Header);
+        menu[^1].Command!.Execute(menu[^1].CommandParameter);
+        await Until(() => opened != null, "page opened");
+        Assert.Equal("https://github.com/someone/app/tree/feature/a", opened!.AbsoluteUri);
+        Branch("feature/a").ContextMenu!.Close();
+
+        opened = null;
+        menu = OpenMenu("local-only");
+        menu[^1].Command!.Execute(menu[^1].CommandParameter);
+        await Until(() => r.Message == "local-only is not on a remote yet: push it first", "not pushed");
+        Assert.Null(opened);
     });
 
     [Fact]

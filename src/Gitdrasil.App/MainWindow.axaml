@@ -90,6 +90,9 @@
             <MenuItem Header="Check out" Command="{Binding Repo.Main.CheckoutCommand}" CommandParameter="{Binding}" IsEnabled="{Binding !IsCurrent}" />
             <MenuItem Header="{Binding Repo.BranchName, StringFormat='Merge into {0}…'}" Command="{Binding Repo.Main.MergeCommand}"
                       CommandParameter="{Binding}" IsEnabled="{Binding !IsCurrent}" />
+            <Separator IsVisible="{Binding Repo.HasWebPage}" />
+            <MenuItem Header="{Binding Repo.Remote.Provider.Name, StringFormat='Open in {0}'}" Command="{Binding Repo.Main.OpenBranchPageCommand}"
+                      CommandParameter="{Binding}" IsVisible="{Binding Repo.HasWebPage}" />
           </ContextMenu>
         </Border.ContextMenu>
         <TextBlock Text="{Binding Name}" Classes.current="{Binding IsCurrent}" TextTrimming="CharacterEllipsis" FontSize="12.5" />
