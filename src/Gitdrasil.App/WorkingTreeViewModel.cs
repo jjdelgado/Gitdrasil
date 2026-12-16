@@ -82,6 +82,46 @@ public partial class WorkingTreeViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand), nameof(PushCommand))]
     private bool _isWorking;
 
+    /// <summary>The commit box replaces the last commit instead of adding one.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand))]
+    [NotifyPropertyChangedFor(nameof(CommitLabel), nameof(CommitTip))]
+    private bool _amend;
+
+    /// <summary>Shown while amending a commit a remote already has.</summary>
+    [ObservableProperty] private string _amendWarning = "";
+
+    private LastCommit? _last;
+
+    public string CommitLabel => Amend ? "Amend" : "Commit";
+    public string CommitTip => Amend ? "Replace the last commit with this message and the staged files" : "Commit the staged files";
+
+    partial void OnAmendChanged(bool value) => _ = AmendChangedAsync(value);
+
+    private static string Names(IReadOnlyList<string> branches) =>
+        branches.Count <= 2 ? string.Join(" and ", branches) : $"{branches[0]}, {branches[1]} and {branches.Count - 2} more";
+
+    private async Task AmendChangedAsync(bool on)
+    {
+        if (!on)
+        {
+            if (_last != null && Message == _last.Message) Message = ""; // only the text it filled in
+            _last = null;
+            AmendWarning = "";
+            return;
+        }
+        var last = await _tree.GetLastCommitAsync();
+        if (!Amend) return; // switched off meanwhile
+        if (last == null) { Error = "There is no commit to amend yet"; Amend = false; return; }
+        _last = last;
+        if (Message.Trim() == "") Message = last.Message;
+        AmendWarning = last.IsPushed
+            ? $"Already pushed to {Names(last.PushedTo)}. Amending replaces it here only, and pushing it again would need a force push."
+            : "";
+        CommitCommand.NotifyCanExecuteChanged();
+        CommitAndPushCommand.NotifyCanExecuteChanged();
+    }
+
     public bool HasStaged => Staged.Count > 0;
     public bool HasUnstaged => Unstaged.Count > 0;
 
@@ -221,12 +261,16 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     private static string Describe(List<FileChangeViewModel> files) => files.Count == 1 ? files[0].Name : $"{files.Count} files";
 
-    private bool CanCommit => !IsWorking && Message.Trim() != "" && Staged.Count > 0;
+    /// <summary>A commit needs staged files; amending can change only the message.</summary>
+    private bool CanCommit => !IsWorking && Message.Trim() != "" && (Amend ? _last != null : Staged.Count > 0);
+
+    /// <summary>A pushed commit that was amended needs a force push, which Gitdrasil does not do.</summary>
+    private bool CanCommitAndPush => CanCommit && !(Amend && _last?.IsPushed == true);
 
     [RelayCommand(CanExecute = nameof(CanCommit))]
     private Task CommitAsync() => CommitThenAsync(push: false);
 
-    [RelayCommand(CanExecute = nameof(CanCommit))]
+    [RelayCommand(CanExecute = nameof(CanCommitAndPush))]
     private Task CommitAndPushAsync() => CommitThenAsync(push: true);
 
     [RelayCommand(CanExecute = nameof(IsIdle))]
@@ -237,17 +281,21 @@ public partial class WorkingTreeViewModel : ObservableObject
     private async Task CommitThenAsync(bool push)
     {
         var message = Message;
+        var amend = Amend;
+        if (amend && _last is { IsPushed: true } && !await Row.Main.Confirm("Amend a pushed commit?",
+                $"{Names(_last.PushedTo)} already has the last commit. Amending replaces it here only: the remote keeps "
+                + "the old one, and pushing the new one would need a force push.", "Amend")) return;
         var committed = false;
         await RunOnRowAsync(async () =>
         {
-            var c = await _tree.CommitAsync(message);
+            var c = await _tree.CommitAsync(message, amend);
             committed = c.Outcome == Outcome.Success;
             if (!committed || !push) return c;
             var p = await _tree.PushAsync();
             return p.Outcome == Outcome.Success ? OpResult.Ok($"{c.Message}. {p.Message}")
                 : p with { Message = $"{c.Message}, but the push did not work:\n{p.Message}" };
         });
-        if (committed) Message = "";
+        if (committed) { Message = ""; Amend = false; }
     }
 
     /// <summary>Commit and push show their result on the repository's row, like the bulk operations.</summary>

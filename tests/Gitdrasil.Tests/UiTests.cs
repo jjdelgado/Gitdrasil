@@ -657,6 +657,57 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task Amend_changes_the_last_commit_and_warns_when_it_is_pushed() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        foreach (var (k, v) in new[] { ("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false") }) _s.Git(d, "config", k, v);
+        _s.Commit(d, "a.txt", "a"); // not pushed yet
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.LocalBranches.Count > 0, "row open");
+        var box = Find<CheckBox>(c => c.Name == "AmendBox").Single();
+        var commit = Find<Button>(b => b.Name == "CommitButton").Single();
+        var commitPush = Find<Button>(b => b.Name == "CommitPushButton").Single();
+
+        // Switching it on and off again leaves an empty box as it was.
+        box.IsChecked = true;
+        await Until(() => r.Tree.Message == "local", "last message filled in");
+        box.IsChecked = false;
+        await Until(() => r.Tree.Message == "", "message cleared");
+
+        box.IsChecked = true;
+        await Until(() => r.Tree.Message == "local", "last message filled in");
+        Assert.Equal("Amend", commit.Content);
+        Assert.True(commit.IsEffectivelyEnabled); // nothing staged: only the message changes
+        Assert.Equal("", r.Tree.AmendWarning);
+        r.Tree.Message = "Add a";
+        Click(commit);
+        await Until(() => _s.Git(d, "log", "-1", "--format=%s") == "Add a", "amended");
+        Assert.Equal("1", _s.Git(d, "log", "-1", "--format=%s", "HEAD~1")); // replaced, not added
+        await Until(() => box.IsChecked == false && r.Tree.Message == "" && (string?)commit.Content == "Commit", "box reset");
+
+        // A pushed commit: a warning, no "Commit & push", and a question first.
+        _s.Git(d, "push", "-q");
+        box.IsChecked = true;
+        await Until(() => r.Tree.AmendWarning.StartsWith("Already pushed to origin/master"), "warning");
+        Assert.True(Find<TextBlock>(t => t.Name == "AmendWarning").Single().IsEffectivelyVisible);
+        Assert.False(commitPush.IsEffectivelyEnabled);
+        Shot("amend-pushed");
+        r.Tree.Message = "Add a, better";
+        Click(commit);
+        await Until(() => _w.OwnedWindows.Count == 1, "asks first");
+        _w.OwnedWindows.Single().Close(false);
+        await Until(() => _w.OwnedWindows.Count == 0, "closed");
+        Assert.Equal("Add a", _s.Git(d, "log", "-1", "--format=%s"));
+        r.Tree.CommitCommand.Execute(null); // a second click this soon would count as a double-click
+        await Until(() => _w.OwnedWindows.Count == 1, "asks again");
+        _w.OwnedWindows.Single().Close(true);
+        await Until(() => _s.Git(d, "log", "-1", "--format=%s") == "Add a, better", "amended after asking");
+        Assert.Equal("Add a", _s.Git(d, "log", "-1", "--format=%s", "origin/master")); // the remote keeps the old one
+    });
+
+    [Fact]
     public Task Moving_a_file_keeps_its_diff_while_a_refresh_runs() => Ui(async () =>
     {
         var d = _s.Clone("app");

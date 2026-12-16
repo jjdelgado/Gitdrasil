@@ -502,17 +502,24 @@
                                   <TextBox x:Name="CommitMessage" Text="{Binding Message}" AcceptsReturn="True" TextWrapping="Wrap" Height="64"
                                            PlaceholderText="Commit message (Ctrl+Enter to commit)" KeyDown="OnCommitKeyDown" />
                                   <StackPanel Grid.Column="1" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Top">
-                                    <Button x:Name="CommitButton" Classes="accent" Content="Commit" Command="{Binding CommitCommand}" HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Center" ToolTip.Tip="Commit the staged files" ToolTip.ShowOnDisabled="True" />
+                                    <Button x:Name="CommitButton" Classes="accent" Content="{Binding CommitLabel}" Command="{Binding CommitCommand}" HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center" ToolTip.Tip="{Binding CommitTip}" ToolTip.ShowOnDisabled="True" />
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                       <Button x:Name="CommitPushButton" Content="Commit &amp; push" Command="{Binding CommitAndPushCommand}" />
                                       <Button x:Name="PushButton" Content="{Binding PushLabel}" Command="{Binding PushCommand}"
                                               ToolTip.Tip="Push the current branch; the first push sets its upstream" />
                                     </StackPanel>
+                                    <CheckBox x:Name="AmendBox" Content="Amend last commit" IsChecked="{Binding Amend}"
+                                              ToolTip.Tip="Change the last commit's message, and add the staged files to it" />
                                   </StackPanel>
-                                  <SelectableTextBlock x:Name="TreeError" Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Error}" Foreground="{DynamicResource Danger}"
-                                                       FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"
-                                                       IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                  <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                                    <TextBlock x:Name="AmendWarning" Text="{Binding AmendWarning}" Foreground="{DynamicResource Warn}"
+                                               FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               IsVisible="{Binding AmendWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <SelectableTextBlock x:Name="TreeError" Text="{Binding Error}" Foreground="{DynamicResource Danger}"
+                                                         FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                         IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                  </StackPanel>
                                 </Grid>
                               </Grid>
                             </DockPanel>
