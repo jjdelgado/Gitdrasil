@@ -17,6 +17,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Expand a row (▶) to work in that repository:
   - Left: local branches (open) and remote branches (closed). Double-click one to check it out, or right-click it to
     check it out or merge it into the current branch (after asking; nothing is pushed, and a merge that conflicts is undone).
+    On a known service the menu also opens the branch's page (*Open in GitHub*, …): a local branch where it is pushed,
+    a remote branch on its own remote.
     Below them, stashes and tags: click one to see its changes on the right. `+` stashes the changes (new files
     included unless unticked) or tags the current commit (annotated when given a message). Right-click a stash to pop,
     apply or drop it, and a tag to push, copy or delete it; deleting a tag keeps the copy already pushed.
@@ -64,6 +66,8 @@ Fetch, pull, checkout and new branch work with any git remote. The service only 
 | Gitea / Forgejo | `codeberg.org`, `gitea.com`, `gitea.*`, `forgejo.*` | No | No |
 | Other host | any https or SSH remote | No | No |
 | Folder | a local path | — | No |
+
+Every service in the table except *Other host* and *Folder* has branch pages, opened from the branch menu.
 
 For every https service, the account list also includes user names from git settings (`credential.<url>.username`)
 and from remote URLs (`https://me@host/...`), and *Other account…* accepts any name. SSH remotes sign in with keys,

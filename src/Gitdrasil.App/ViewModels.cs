@@ -140,6 +140,8 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     public bool IsGitLab => Remote.Provider == HostingProvider.GitLab;
     public bool IsBitbucket => Remote.Provider == HostingProvider.Bitbucket;
     public bool IsOtherRemote => !(IsGitHub || IsAzure || IsGitLab || IsBitbucket);
+    /// <summary>The remote is on a known hosting service, so its branches have web pages.</summary>
+    public bool HasWebPage => Remote.Provider != null;
 
     partial void OnRemoteChanged(RemoteInfo value)
     {
@@ -148,6 +150,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         OnPropertyChanged(nameof(IsGitLab));
         OnPropertyChanged(nameof(IsBitbucket));
         OnPropertyChanged(nameof(IsOtherRemote));
+        OnPropertyChanged(nameof(HasWebPage));
         ShowAccount();
     }
 
@@ -887,6 +890,20 @@ public partial class MainViewModel : ObservableObject
     {
         if (b.IsCurrent) return;
         await RunOnRowAsync(b.Repo, () => b.Repo.Repo.CheckoutAsync(b.Branch));
+    }
+
+    /// <summary>Branch menu: the branch's page on its hosting service, where it is pushed.</summary>
+    [RelayCommand]
+    public async Task OpenBranchPageAsync(BranchViewModel b)
+    {
+        var (url, problem) = await b.Repo.Repo.GetBranchWebUrlAsync(b.Branch);
+        if (url == null)
+        {
+            b.Repo.SetResult(RowState.Skipped, problem ?? "No web page for this branch");
+            StatusText = $"{b.Repo.Name}: {b.Repo.Message}";
+            return;
+        }
+        await OpenUri(new Uri(url));
     }
 
     /// <summary>Branch menu: merges the branch into the checked-out one, after asking.</summary>

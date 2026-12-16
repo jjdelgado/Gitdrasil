@@ -126,6 +126,29 @@ public sealed class GitRepo(string path, GitRunner git)
         return new OpResult(Outcome.Failed, $"Merging {b.Name} conflicts in {files}; the merge was undone");
     }
 
+    /// <summary>
+    /// The branch's web page: a remote branch on its own remote, a local branch where it is pushed (its upstream).
+    /// Otherwise null, with the reason.
+    /// </summary>
+    public async Task<(string? Url, string? Problem)> GetBranchWebUrlAsync(Branch b)
+    {
+        string remote, name;
+        if (b.IsRemote)
+            (remote, name) = (b.Name[..^(b.LocalName.Length + 1)], b.LocalName);
+        else
+        {
+            var up = await Git("for-each-ref", "--format=%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads/" + b.Name).ConfigureAwait(false);
+            var p = up.StdOut.Trim().Split('\t');
+            if (p is not [var r, var head] || r == "" || !head.StartsWith("refs/heads/"))
+                return (null, $"{b.Name} is not on a remote yet: push it first");
+            (remote, name) = (r, head[11..]);
+        }
+        var url = await Git("remote", "get-url", remote).ConfigureAwait(false);
+        if (!url.Ok) return (null, url.Message);
+        return BranchLinks.For(url.StdOut.Trim(), name) is { } page ? (page, null)
+            : (null, $"No web page is known for {remote} ({RemoteInfo.FromUrl(url.StdOut.Trim()).Title})");
+    }
+
     /// <summary>Creates a branch at the current commit and switches to it. Uncommitted changes come along.</summary>
     public async Task<OpResult> CreateBranchAsync(string name)
     {

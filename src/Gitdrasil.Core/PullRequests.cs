@@ -82,6 +82,10 @@ public sealed record RemoteRepo(Provider Provider, string Host, string Owner, st
         ? $"https://{Host}/{E(Owner)}/{E(Name)}/pull/{number}"
         : $"{AzureBase}/_git/{E(Name)}/pullrequest/{number}";
 
+    public string BranchWebUrl(string branch) => Provider == Provider.GitHub
+        ? $"https://{Host}/{E(Owner)}/{E(Name)}/tree/{BranchLinks.Path(branch)}"
+        : $"{AzureBase}/_git/{E(Name)}?version=GB{E(branch)}";
+
     /// <summary>Input for `git credential fill`.</summary>
     public string CredentialQuery =>
         $"protocol=https\nhost={Host}\npath={(Provider == Provider.GitHub ? $"{Owner}/{Name}" : $"{(Owner == "" ? "" : Owner + "/")}{Project}/_git/{Name}")}\n"
