@@ -113,6 +113,12 @@ public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? 
 }
 
 /// <summary>Staging, discarding, committing and pushing in one repository.</summary>
+/// <param name="PushedTo">Remote branches that already have the commit.</param>
+public sealed record LastCommit(string Message, IReadOnlyList<string> PushedTo)
+{
+    public bool IsPushed => PushedTo.Count > 0;
+}
+
 public sealed partial class WorkingTree(string path, GitRunner git)
 {
     private static readonly TimeSpan NetworkTimeout = TimeSpan.FromMinutes(5);
@@ -241,14 +247,26 @@ public sealed partial class WorkingTree(string path, GitRunner git)
         return sb.ToString();
     }
 
-    public async Task<OpResult> CommitAsync(string message)
+    /// <param name="amend">Replace the last commit: its message, plus whatever is staged.</param>
+    public async Task<OpResult> CommitAsync(string message, bool amend = false)
     {
         message = message.Trim();
         if (message == "") return OpResult.Skip("Write a commit message first");
-        var r = await git.RunAsync(Path, ["commit", "-F", "-"], input: message + "\n").ConfigureAwait(false);
+        string[] args = amend ? ["commit", "--amend", "-F", "-"] : ["commit", "-F", "-"];
+        var r = await git.RunAsync(Path, args, input: message + "\n").ConfigureAwait(false);
         if (!r.Ok) return OpResult.Fail(r);
         var head = await Git("log", "-1", "--format=%h %s").ConfigureAwait(false);
-        return OpResult.Ok("Committed " + head.StdOut.Trim());
+        return OpResult.Ok((amend ? "Amended " : "Committed ") + head.StdOut.Trim());
+    }
+
+    /// <summary>The message of the last commit, and whether a remote branch already has it. Null before the first commit.</summary>
+    public async Task<LastCommit?> GetLastCommitAsync()
+    {
+        var m = await Git("log", "-1", "--format=%B").ConfigureAwait(false);
+        if (!m.Ok) return null;
+        var on = await Git("branch", "-r", "--contains", "HEAD", "--format=%(refname:short)").ConfigureAwait(false);
+        var remotes = on.Ok ? on.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+        return new LastCommit(m.StdOut.TrimEnd(), [.. remotes.Where(b => !b.EndsWith("/HEAD"))]);
     }
 
     /// <summary>Pushes the current branch, setting its upstream the first time.</summary>

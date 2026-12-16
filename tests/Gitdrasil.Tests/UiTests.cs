@@ -791,6 +791,7 @@ public sealed class UiTests : IDisposable
         await r.LoadRemoteAsync(); await r.LoadBranchesAsync();
         await Until(() => Find<Border>(b => b.DataContext is BranchViewModel { Name: "local-only" }).Any(), "branch listed");
         menu = OpenMenu("feature/a");
+        Shot("branch-menu-browser");
         Assert.Equal("Open in GitHub", menu[^1].Header);
         menu[^1].Command!.Execute(menu[^1].CommandParameter);
         await Until(() => opened != null, "page opened");
