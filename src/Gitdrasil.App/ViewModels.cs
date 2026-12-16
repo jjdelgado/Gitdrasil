@@ -79,6 +79,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     [RelayCommand] private Task OpenPrAsync() => _prUrl == null ? Task.CompletedTask : Main.OpenUri(new Uri(_prUrl));
     [RelayCommand] private void OpenConsole() => Main.OpenConsole(this);
     [RelayCommand] private void OpenFolder() => Main.OpenFolder(this);
+    [RelayCommand] private Task OpenWebPageAsync() => Main.OpenRepoPageAsync(this);
 
     public void SetPullRequests(PullRequestResult? prs)
     {
@@ -901,6 +902,19 @@ public partial class MainViewModel : ObservableObject
         {
             b.Repo.SetResult(RowState.Skipped, problem ?? "No web page for this branch");
             StatusText = $"{b.Repo.Name}: {b.Repo.Message}";
+            return;
+        }
+        await OpenUri(new Uri(url));
+    }
+
+    /// <summary>Repository menu: the current branch's page where it is pushed, otherwise the repository's page.</summary>
+    public async Task OpenRepoPageAsync(RepoViewModel r)
+    {
+        var (url, problem) = await r.Repo.GetRepoWebUrlAsync();
+        if (url == null)
+        {
+            r.SetResult(RowState.Skipped, problem ?? "No web page for this repository");
+            StatusText = $"{r.Name}: {r.Message}";
             return;
         }
         await OpenUri(new Uri(url));

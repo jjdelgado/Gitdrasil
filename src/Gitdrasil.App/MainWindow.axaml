@@ -301,6 +301,8 @@
                               <ContextMenu>
                                 <MenuItem Header="Open console" Command="{Binding OpenConsoleCommand}" />
                                 <MenuItem Header="Open folder" Command="{Binding OpenFolderCommand}" />
+                                <MenuItem Header="{Binding Remote.Provider.Name, StringFormat='Open in {0}'}" Command="{Binding OpenWebPageCommand}"
+                                          IsVisible="{Binding HasWebPage}" ToolTip.Tip="The current branch's page, or the repository's if the branch is not pushed" />
                               </ContextMenu>
                             </Border.ContextMenu>
                             <Grid ColumnDefinitions="4,Auto,Auto,Auto,3*,3*,2*,2*,3*" MinHeight="40">
