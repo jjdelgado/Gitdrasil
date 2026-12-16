@@ -82,6 +82,10 @@ public sealed record RemoteRepo(Provider Provider, string Host, string Owner, st
         ? $"https://{Host}/{E(Owner)}/{E(Name)}/pull/{number}"
         : $"{AzureBase}/_git/{E(Name)}/pullrequest/{number}";
 
+    public string HomeWebUrl() => Provider == Provider.GitHub
+        ? $"https://{Host}/{E(Owner)}/{E(Name)}"
+        : $"{AzureBase}/_git/{E(Name)}";
+
     public string BranchWebUrl(string branch) => Provider == Provider.GitHub
         ? $"https://{Host}/{E(Owner)}/{E(Name)}/tree/{BranchLinks.Path(branch)}"
         : $"{AzureBase}/_git/{E(Name)}?version=GB{E(branch)}";

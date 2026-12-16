@@ -7,10 +7,15 @@ public static class BranchLinks
     /// The https page showing <paramref name="branch"/> of the repository at <paramref name="remoteUrl"/>, or null when the
     /// service is not known (a folder, or a host that is not in <see cref="HostingProvider.Known"/>).
     /// </summary>
-    public static string? For(string remoteUrl, string branch)
+    public static string? For(string remoteUrl, string branch) =>
+        branch == "" || branch.Any(char.IsControl) ? null : Page(remoteUrl, branch);
+
+    /// <summary>The repository's home page at <paramref name="remoteUrl"/>, or null when the service is not known.</summary>
+    public static string? Home(string remoteUrl) => Page(remoteUrl, null);
+
+    private static string? Page(string remoteUrl, string? branch)
     {
-        if (branch == "" || branch.Any(char.IsControl)) return null;
-        if (RemoteRepo.Parse(remoteUrl) is { } known) return known.BranchWebUrl(branch); // GitHub and Azure DevOps
+        if (RemoteRepo.Parse(remoteUrl) is { } known) return branch == null ? known.HomeWebUrl() : known.BranchWebUrl(branch); // GitHub and Azure DevOps
 
         if (Parse(remoteUrl) is not var (host, segments, isHttps) || segments.Length == 0) return null;
         var provider = HostingProvider.Detect(host);
@@ -18,16 +23,18 @@ public static class BranchLinks
         if (segments[^1].EndsWith(".git")) segments[^1] = segments[^1][..^4];
         // An https remote keeps its port, which is the web server's; an SSH port is not.
         var site = "https://" + (isHttps ? host : host.Split(':')[0]);
-        var b = Path(branch);
+        var b = branch == null ? null : Path(branch);
 
         if (provider == HostingProvider.Bitbucket && !host.StartsWith("bitbucket.org"))
         {
             // Bitbucket Server: https://host/scm/PROJ/repo.git or ssh://git@host:7999/proj/repo.git
             if (segments is ["scm", ..]) segments = segments[1..];
-            return segments is [var project, var repo]
-                ? $"{site}/projects/{E(project)}/repos/{E(repo)}/browse?at={E("refs/heads/" + branch)}" : null;
+            if (segments is not [var project, var repo]) return null;
+            var browse = $"{site}/projects/{E(project)}/repos/{E(repo)}/browse";
+            return branch == null ? browse : $"{browse}?at={E("refs/heads/" + branch)}";
         }
         var repoPage = $"{site}/{string.Join('/', segments.Select(E))}";
+        if (b == null) return repoPage;
         return provider == HostingProvider.GitLab ? $"{repoPage}/-/tree/{b}"
             : provider == HostingProvider.Bitbucket ? $"{repoPage}/branch/{b}"
             : $"{repoPage}/src/branch/{b}"; // Gitea and Forgejo

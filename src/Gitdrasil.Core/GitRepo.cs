@@ -149,6 +149,21 @@ public sealed class GitRepo(string path, GitRunner git)
             : (null, $"No web page is known for {remote} ({RemoteInfo.FromUrl(url.StdOut.Trim()).Title})");
     }
 
+    /// <summary>
+    /// The page for the repository as it is now: the current branch's page where it is pushed, otherwise the repository's
+    /// home page on its remote (origin, or the only one).
+    /// </summary>
+    public async Task<(string? Url, string? Problem)> GetRepoWebUrlAsync()
+    {
+        var head = await Git("symbolic-ref", "-q", "--short", "HEAD").ConfigureAwait(false);
+        if (head.Ok && head.StdOut.Trim() is { Length: > 0 } name
+            && await GetBranchWebUrlAsync(new Branch(name, name, false, true)).ConfigureAwait(false) is ({ } page, _))
+            return (page, null);
+        var url = await GetRemoteUrlAsync().ConfigureAwait(false);
+        if (url == "") return (null, "This repository has no remote");
+        return BranchLinks.Home(url) is { } home ? (home, null) : (null, $"No web page is known for {RemoteInfo.FromUrl(url).Title}");
+    }
+
     /// <summary>Creates a branch at the current commit and switches to it. Uncommitted changes come along.</summary>
     public async Task<OpResult> CreateBranchAsync(string name)
     {

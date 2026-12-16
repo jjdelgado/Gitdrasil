@@ -23,6 +23,14 @@ public sealed class BranchLinkTests : IDisposable
     public void Branch_pages_per_service(string remote, string branch, string page) => Assert.Equal(page, BranchLinks.For(remote, branch));
 
     [Theory]
+    [InlineData("git@github.com:o/r.git", "https://github.com/o/r")]
+    [InlineData("https://dev.azure.com/org/proj/_git/repo", "https://dev.azure.com/org/proj/_git/repo")]
+    [InlineData("https://gitlab.com/group/sub/r.git", "https://gitlab.com/group/sub/r")]
+    [InlineData("https://bitbucket.example.com/scm/PRJ/r.git", "https://bitbucket.example.com/projects/PRJ/repos/r/browse")]
+    [InlineData("https://codeberg.org/o/r.git", "https://codeberg.org/o/r")]
+    public void Repository_pages_per_service(string remote, string page) => Assert.Equal(page, BranchLinks.Home(remote));
+
+    [Theory]
     [InlineData("C:/repos/server", "main")]
     [InlineData("https://git.example.com/o/r.git", "main")] // unknown service
     [InlineData("https://github.com/o/r.git", "")]
@@ -48,7 +56,16 @@ public sealed class BranchLinkTests : IDisposable
         var (url, problem) = await repo.GetBranchWebUrlAsync(new Branch("mine", "mine", false, false));
         Assert.Null(url);
         Assert.Equal("mine is not on a remote yet: push it first", problem);
+        // The repository menu: the current branch where it is pushed, otherwise the repository.
+        Assert.Equal(("https://github.com/o/r/tree/master", null), await repo.GetRepoWebUrlAsync());
+        _s.Git(d, "checkout", "-q", "mine");
+        Assert.Equal(("https://github.com/o/r", null), await repo.GetRepoWebUrlAsync());
+        _s.Git(d, "checkout", "-q", "--detach");
+        Assert.Equal(("https://github.com/o/r", null), await repo.GetRepoWebUrlAsync());
+        _s.Git(d, "checkout", "-q", "master");
+
         _s.Git(d, "remote", "set-url", "origin", "C:/somewhere/else");
         Assert.StartsWith("No web page is known for origin", (await repo.GetBranchWebUrlAsync(new Branch("master", "master", false, true))).Problem);
+        Assert.StartsWith("No web page is known for", (await repo.GetRepoWebUrlAsync()).Problem);
     }
 }

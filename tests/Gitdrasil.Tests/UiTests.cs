@@ -797,6 +797,20 @@ public sealed class UiTests : IDisposable
         Assert.Equal("https://github.com/someone/app/tree/feature/a", opened!.AbsoluteUri);
         Branch("feature/a").ContextMenu!.Close();
 
+        // The repository's own menu opens the current branch's page too.
+        var row = Find<Border>(b => b.DataContext == r && b.Classes.Contains("row")).First();
+        var rp = row.TranslatePoint(new Point(200, row.Bounds.Height / 2), _w)!.Value;
+        _w.MouseDown(rp, MouseButton.Right); _w.MouseUp(rp, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        var rowMenu = row.ContextMenu!.Items.OfType<MenuItem>().Where(m => m.IsVisible).ToList();
+        Assert.Equal(["Open console", "Open folder", "Open in GitHub"], rowMenu.Select(m => m.Header));
+        Shot("repo-menu-browser");
+        opened = null;
+        rowMenu[^1].Command!.Execute(rowMenu[^1].CommandParameter);
+        await Until(() => opened != null, "repository page opened");
+        Assert.Equal("https://github.com/someone/app/tree/feature/remote-only", opened!.AbsoluteUri);
+        row.ContextMenu.Close();
+
         opened = null;
         menu = OpenMenu("local-only");
         menu[^1].Command!.Execute(menu[^1].CommandParameter);
