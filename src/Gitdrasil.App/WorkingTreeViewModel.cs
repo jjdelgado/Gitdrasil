@@ -98,6 +98,9 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     partial void OnAmendChanged(bool value) => _ = AmendChangedAsync(value);
 
+    private static string Names(IReadOnlyList<string> branches) =>
+        branches.Count <= 2 ? string.Join(" and ", branches) : $"{branches[0]}, {branches[1]} and {branches.Count - 2} more";
+
     private async Task AmendChangedAsync(bool on)
     {
         if (!on)
@@ -113,7 +116,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         _last = last;
         if (Message.Trim() == "") Message = last.Message;
         AmendWarning = last.IsPushed
-            ? $"Already pushed to {string.Join(", ", last.PushedTo)}. Amending replaces it here only, and pushing it again would need a force push."
+            ? $"Already pushed to {Names(last.PushedTo)}. Amending replaces it here only, and pushing it again would need a force push."
             : "";
         CommitCommand.NotifyCanExecuteChanged();
         CommitAndPushCommand.NotifyCanExecuteChanged();
@@ -280,7 +283,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         var message = Message;
         var amend = Amend;
         if (amend && _last is { IsPushed: true } && !await Row.Main.Confirm("Amend a pushed commit?",
-                $"{string.Join(", ", _last.PushedTo)} already has the last commit. Amending replaces it here only: the remote keeps "
+                $"{Names(_last.PushedTo)} already has the last commit. Amending replaces it here only: the remote keeps "
                 + "the old one, and pushing the new one would need a force push.", "Amend")) return;
         var committed = false;
         await RunOnRowAsync(async () =>

@@ -264,9 +264,11 @@ public sealed partial class WorkingTree(string path, GitRunner git)
     {
         var m = await Git("log", "-1", "--format=%B").ConfigureAwait(false);
         if (!m.Ok) return null;
-        var on = await Git("branch", "-r", "--contains", "HEAD", "--format=%(refname:short)").ConfigureAwait(false);
+        // Full names: the short name of refs/remotes/origin/HEAD is just "origin".
+        var on = await Git("branch", "-r", "--contains", "HEAD", "--format=%(refname)").ConfigureAwait(false);
         var remotes = on.Ok ? on.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-        return new LastCommit(m.StdOut.TrimEnd(), [.. remotes.Where(b => !b.EndsWith("/HEAD"))]);
+        return new LastCommit(m.StdOut.TrimEnd(),
+            [.. remotes.Where(b => b.StartsWith("refs/remotes/") && !b.EndsWith("/HEAD")).Select(b => b["refs/remotes/".Length..])]);
     }
 
     /// <summary>Pushes the current branch, setting its upstream the first time.</summary>

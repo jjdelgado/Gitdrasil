@@ -44,7 +44,8 @@ public sealed class AmendTests : IDisposable
         var last = await tree.GetLastCommitAsync();
         Assert.Equal("1", last!.Message);
         Assert.True(last.IsPushed);
-        Assert.Contains("origin/master", last.PushedTo);
+        Assert.Contains("origin/master", last.PushedTo); // the first commit is on every branch of the server
+        Assert.DoesNotContain("origin", last.PushedTo); // origin/HEAD, which git shortens to "origin"
         Assert.DoesNotContain("origin/HEAD", last.PushedTo);
 
         _s.Commit(d, "a.txt", "a");
