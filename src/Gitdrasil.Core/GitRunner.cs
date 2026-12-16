@@ -7,7 +7,12 @@ namespace Gitdrasil.Core;
 public sealed record GitResult(int ExitCode, string StdOut, string StdErr)
 {
     public bool Ok => ExitCode == 0;
-    public string Message => string.IsNullOrWhiteSpace(StdErr) ? StdOut.Trim() : StdErr.Trim();
+    public string Message => !string.IsNullOrWhiteSpace(StdErr) ? StdErr.Trim()
+        : !string.IsNullOrWhiteSpace(StdOut) ? StdOut.Trim()
+        : Ok ? "" : $"git stopped with exit code {ExitCode} (0x{ExitCode:X}) and no message";
+
+    /// <summary>Windows could not start git (STATUS_DLL_INIT_FAILED): git never ran, so running it again is safe.</summary>
+    internal bool NeverStarted => ExitCode == unchecked((int)0xC0000142) && StdOut == "" && StdErr == "";
 
     public bool IsAuthFailure => !Ok && AuthMarkers.Any(m => StdErr.Contains(m, StringComparison.OrdinalIgnoreCase));
 
@@ -37,6 +42,18 @@ public sealed class GitRunner
     /// <param name="ct">Kills git. Only pass one to commands that do not write to the working tree.</param>
     public async Task<GitResult> RunAsync(string dir, IEnumerable<string> args, bool interactive = false,
         TimeSpan? timeout = null, CancellationToken ct = default, string input = "")
+    {
+        var list = args.ToList();
+        for (var attempt = 1; ; attempt++)
+        {
+            var r = await RunOnceAsync(dir, list, interactive, timeout, ct, input).ConfigureAwait(false);
+            if (!r.NeverStarted || attempt == 3) return r;
+            await Task.Delay(100 * attempt, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<GitResult> RunOnceAsync(string dir, List<string> args, bool interactive, TimeSpan? timeout,
+        CancellationToken ct, string input)
     {
         ct.ThrowIfCancellationRequested();
         if (Executable is not { } exe) return new GitResult(-1, "", "git was not found. Set its location in Preferences");

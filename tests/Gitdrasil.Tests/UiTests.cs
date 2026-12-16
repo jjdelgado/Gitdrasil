@@ -122,6 +122,27 @@ public sealed class UiTests : IDisposable
         throw new TimeoutException(what);
     }
 
+    /// <summary>
+    /// An HTTP server on a free local port. A random port can be one Windows has reserved (Hyper-V and Docker reserve
+    /// ranges), so the system picks one, and another is tried if it is taken before the server gets it.
+    /// </summary>
+    private static (System.Net.HttpListener Server, int Port) StartLocalServer()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            int port;
+            using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+            var server = new System.Net.HttpListener();
+            server.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try { server.Start(); return (server, port); }
+            catch (System.Net.HttpListenerException) when (attempt < 10) { server.Close(); }
+        }
+    }
+
     private void Shot(string name)
     {
         if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is { Length: > 0 } dir)
@@ -241,10 +262,8 @@ public sealed class UiTests : IDisposable
     public Task Expired_sign_in_asks_once_per_account(bool accepts) => Ui(async () =>
     {
         // Local server: 401 without credentials; with them, an empty repository or 401 again.
-        using var server = new System.Net.HttpListener();
-        var port = Random.Shared.Next(20000, 60000);
-        server.Prefixes.Add($"http://127.0.0.1:{port}/");
-        server.Start();
+        var (server, port) = StartLocalServer();
+        using var listening = server;
         _ = Task.Run(async () =>
         {
             while (true)
