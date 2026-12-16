@@ -107,6 +107,15 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void A_git_failure_without_output_still_says_something()
+    {
+        Assert.Equal("git stopped with exit code -1073741502 (0xC0000142) and no message", new GitResult(unchecked((int)0xC0000142), "", "").Message);
+        Assert.Equal("fatal: no", new GitResult(128, "out", "fatal: no\n").Message);
+        Assert.Equal("out", new GitResult(1, " out ", "").Message);
+        Assert.Equal("", new GitResult(0, "", "").Message);
+    }
+
+    [Fact]
     public async Task Checkout_never_discards_conflicting_local_changes()
     {
         var d = _s.Clone("r");
