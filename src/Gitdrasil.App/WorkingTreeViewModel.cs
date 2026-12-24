@@ -6,8 +6,12 @@ using Gitdrasil.Core;
 
 namespace Gitdrasil.App;
 
-public sealed record DiffRowViewModel(DiffLine Line)
+/// <param name="File">The changed file this is the diff of; null in the history and for stashes and tags.</param>
+public sealed record DiffRowViewModel(DiffLine Line, FileChangeViewModel? File = null)
 {
+    public bool CanStageChunk => Line.Chunk != null && File is { InStaged: false };
+    public bool CanUnstageChunk => Line.Chunk != null && File is { InStaged: true };
+
     public string Text => Line.Text.Replace("\t", "    ");
     public string Old => Line.Old?.ToString() ?? "";
     public string New => Line.New?.ToString() ?? "";
@@ -205,7 +209,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         catch (Exception e) when (e is IOException or InvalidOperationException) { lines = [new(DiffKind.Note, e.Message)]; }
         if (version != _diffVersion) return; // another file was chosen meanwhile
         DiffTitle = (f.InStaged ? "Staged · " : "Not staged · ") + f.Change.Path;
-        Diff = [.. lines.Select(l => new DiffRowViewModel(l))];
+        Diff = [.. lines.Select(l => new DiffRowViewModel(l, f))];
     }
 
     /// <summary>The selected files of that list when the clicked file is one of them, otherwise just the clicked file.</summary>
@@ -218,6 +222,24 @@ public partial class WorkingTreeViewModel : ObservableObject
     [RelayCommand] private Task UnstageAsync(FileChangeViewModel f) => DoAsync(() => _tree.UnstageAsync(Changes(Targets(f).Where(t => t.InStaged))));
     [RelayCommand] private Task StageAllAsync() => DoAsync(() => _tree.StageAsync(Changes(Unstaged)));
     [RelayCommand] private Task UnstageAllAsync() => DoAsync(() => _tree.UnstageAsync(Changes(Staged)));
+
+    [RelayCommand] private Task StageChunkAsync(DiffRowViewModel d) => ChunkAsync(d, _tree.StageChunkAsync);
+    [RelayCommand] private Task UnstageChunkAsync(DiffRowViewModel d) => ChunkAsync(d, _tree.UnstageChunkAsync);
+
+    [RelayCommand]
+    private async Task RevertChunkAsync(DiffRowViewModel d)
+    {
+        if (d is not { File: { } f, Line.Chunk: { } c }) return;
+        var (added, removed) = (c.Body.Split('\n').Count(l => l.StartsWith('+')), c.Body.Split('\n').Count(l => l.StartsWith('-')));
+        if (!await Row.Main.Confirm($"Revert this chunk of {f.Name}?",
+                $"In the file on disk, its {Lines(added)} added are removed and its {Lines(removed)} removed come back. This cannot be undone.", "Revert")) return;
+        await ChunkAsync(d, _tree.RevertChunkAsync);
+    }
+
+    private static string Lines(int n) => n == 1 ? "1 line" : $"{n} lines";
+
+    private Task ChunkAsync(DiffRowViewModel d, Func<FileChange, DiffChunk, Task<OpResult>> op) =>
+        d is { File: { } f, Line.Chunk: { } c } ? DoAsync(() => op(f.Change, c)) : Task.CompletedTask;
 
     /// <summary>Double-click moves the file to the other list.</summary>
     public async Task ToggleAsync(FileChangeViewModel f)

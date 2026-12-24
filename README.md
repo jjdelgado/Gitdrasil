@@ -29,7 +29,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   - Middle, *Changes* tab: staged and unstaged files. Double-click a file to move it to the other list; Ctrl/Shift+click selects several.
     Right-click offers stage/add, unstage, discard, open in the editor, open the file location, copy the path,
     add to `.gitignore`, stop tracking, and remove.
-  - Right: the changes in the selected file.
+  - Right: the changes in the selected file. Each chunk of a modified file has its own buttons: *Stage chunk* and
+    *Revert chunk…* (after asking) for changes that are not staged, *Unstage chunk* for staged ones.
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
     *Amend last commit* fills in the last message and replaces that commit instead (with any staged files). If a remote
     already has it, a warning says so, Commit & push is off (it would need a force push), and Amend asks first.
@@ -40,6 +41,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 ## Behaviour worth knowing
 
 - Discard and remove ask first. Discarding in *Changes* keeps what is staged; in *Staged* the file goes back to the last commit.
+- Chunk buttons act only on what is shown: if the file changed meanwhile, nothing happens and the changes are shown again.
+  New, deleted and conflicted files, and files that are not UTF-8 text, are only staged or discarded as a whole.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
 - Purge fetches with prune, then deletes local branches whose remote branch is gone. It keeps the checked-out branch,
   main branches, and any branch with commits that are on no remote, unless they were fully pushed before the prune

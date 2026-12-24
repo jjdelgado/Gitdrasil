@@ -62,7 +62,8 @@ public sealed record FileChange(string Path, string? OldPath, char X, char Y, Ch
 
 public enum DiffKind { Context, Added, Removed, Hunk, Header, Note }
 
-public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? New = null)
+/// <param name="Chunk">On a chunk's header line, the chunk itself when it can be staged or reverted on its own.</param>
+public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? New = null, DiffChunk? Chunk = null)
 {
     public const int MaxLines = 5000;
 
@@ -112,13 +113,13 @@ public sealed record DiffLine(DiffKind Kind, string Text, int? Old = null, int? 
     }
 }
 
-/// <summary>Staging, discarding, committing and pushing in one repository.</summary>
 /// <param name="PushedTo">Remote branches that already have the commit.</param>
 public sealed record LastCommit(string Message, IReadOnlyList<string> PushedTo)
 {
     public bool IsPushed => PushedTo.Count > 0;
 }
 
+/// <summary>Staging, discarding, committing and pushing in one repository.</summary>
 public sealed partial class WorkingTree(string path, GitRunner git)
 {
     private static readonly TimeSpan NetworkTimeout = TimeSpan.FromMinutes(5);
@@ -149,11 +150,19 @@ public sealed partial class WorkingTree(string path, GitRunner git)
         }
         else
         {
-            string[] paths = f.OldPath != null && staged ? [f.OldPath, f.Path] : [f.Path];
-            r = await Git(["diff", "--no-color", "--no-ext-diff", "-M", .. staged ? ["--cached"] : Array.Empty<string>(), "--", .. paths]).ConfigureAwait(false);
+            r = await DiffAsync(f, staged).ConfigureAwait(false);
             if (!r.Ok) return [new(DiffKind.Note, r.Message)];
         }
         var lines = DiffLine.Parse(r.StdOut);
+        if (f.Kind is ChangeKind.Ordinary or ChangeKind.Renamed)
+        {
+            // A chunk cut off by the line limit gets no actions: nobody should act on what they cannot see.
+            var chunks = DiffChunk.Parse(r.StdOut);
+            var heads = Enumerable.Range(0, lines.Count).Where(i => lines[i].Kind == DiffKind.Hunk).ToList();
+            var shown = lines.Count > DiffLine.MaxLines ? heads.Count - 1 : heads.Count;
+            if (chunks.Count >= heads.Count)
+                for (var i = 0; i < shown; i++) lines[heads[i]] = lines[heads[i]] with { Chunk = chunks[i] };
+        }
         return lines.Count > 0 ? lines
             : f.Kind == ChangeKind.Conflict ? [new(DiffKind.Note, "Conflict: resolve it in your editor, then stage the file")]
             : [new(DiffKind.Note, f.X == 'R' && staged ? "Renamed without changes" : "No changes in the content")];
