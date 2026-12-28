@@ -40,12 +40,13 @@
     <Style Selector="Border.diff.added"><Setter Property="Background" Value="{DynamicResource DiffAdded}" /></Style>
     <Style Selector="Border.diff.removed"><Setter Property="Background" Value="{DynamicResource DiffRemoved}" /></Style>
     <Style Selector="Border.diff.hunk"><Setter Property="Background" Value="{DynamicResource DiffHunk}" /></Style>
-    <Style Selector="Border.diff.hunk TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="Border.diff.hunk StackPanel > TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
     <Style Selector="Border.diff.note TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontStyle" Value="Italic" /></Style>
     <Style Selector="ListBox.files ListBoxItem"><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="0" /></Style>
     <Style Selector="ListBox.diff ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
     <Style Selector="TextBlock.pane"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="12.5" /></Style>
     <Style Selector="Button.small"><Setter Property="Padding" Value="8,1" /><Setter Property="FontSize" Value="12" /><Setter Property="MinHeight" Value="0" /></Style>
+    <Style Selector="Button.chunk"><Setter Property="Padding" Value="6,0" /><Setter Property="FontSize" Value="11.5" /><Setter Property="MinHeight" Value="0" /><Setter Property="Margin" Value="0,2,6,2" /></Style>
     <!-- Changes | History tabs above the middle column -->
     <Style Selector="Button.tab">
       <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0,0,0,2" /><Setter Property="BorderBrush" Value="Transparent" />
@@ -488,7 +489,13 @@
                                           <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Old}" Width="40" TextAlignment="Right" Classes="muted" FontFamily="{StaticResource Mono}" FontSize="12" />
                                             <TextBlock Text="{Binding New}" Width="40" TextAlignment="Right" Classes="muted" FontFamily="{StaticResource Mono}" FontSize="12" Margin="0,0,10,0" />
-                                            <TextBlock Text="{Binding Text}" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                            <Button Classes="chunk" Content="Stage chunk" IsVisible="{Binding CanStageChunk}"
+                                                    Command="{Binding File.Owner.StageChunkCommand}" CommandParameter="{Binding}" />
+                                            <Button Classes="chunk" Content="Revert chunk…" IsVisible="{Binding CanStageChunk}"
+                                                    Command="{Binding File.Owner.RevertChunkCommand}" CommandParameter="{Binding}" />
+                                            <Button Classes="chunk" Content="Unstage chunk" IsVisible="{Binding CanUnstageChunk}"
+                                                    Command="{Binding File.Owner.UnstageChunkCommand}" CommandParameter="{Binding}" />
+                                            <TextBlock Text="{Binding Text}" FontFamily="{StaticResource Mono}" FontSize="12" VerticalAlignment="Center" />
                                           </StackPanel>
                                         </Border>
                                       </DataTemplate>

@@ -657,6 +657,54 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task Chunks_are_staged_unstaged_and_reverted_from_the_diff() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        string Text(string five, string thirty) => string.Concat(Enumerable.Range(1, 40).Select(i => (i == 5 ? five : i == 30 ? thirty : $"line {i}") + "\n"));
+        _s.Git(d, "config", "core.autocrlf", "false");
+        _s.Commit(d, "n.txt", Text("5", "30"));
+        Sandbox.Write(d, "n.txt", Text("five", "thirty"));
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.Tree.Unstaged.Count == 1, "changes listed");
+        List<Button> Buttons(string text) => Find<Button>(b => b.Classes.Contains("chunk") && (string?)b.Content == text).ToList();
+
+        r.Tree.Select(r.Tree.Unstaged[0]);
+        await Until(() => Buttons("Stage chunk").Count == 2, "both chunks shown");
+        Assert.Equal(2, Buttons("Revert chunk…").Count);
+        Assert.Empty(Buttons("Unstage chunk"));
+        Shot("chunks-light");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("chunks-dark"); _vm.Theme = "Light"; Dispatcher.UIThread.RunJobs();
+
+        await Task.Delay(700); // or the click joins the previous test's last one as a double-click
+        Click(Buttons("Stage chunk")[0]);
+        await Until(() => r.Tree.Staged.Count == 1 && Buttons("Stage chunk").Count == 1, "one chunk staged");
+        Assert.Contains("+five", _s.Git(d, "diff", "--cached"));
+        Assert.DoesNotContain("+thirty", _s.Git(d, "diff", "--cached"));
+
+        // Reverting asks first.
+        Buttons("Revert chunk…").Single().Command!.Execute(Buttons("Revert chunk…").Single().CommandParameter);
+        await Until(() => _w.OwnedWindows.Count == 1, "asks before reverting");
+        _w.OwnedWindows.Single().Close(false);
+        await Until(() => _w.OwnedWindows.Count == 0, "closed");
+        Assert.Equal(Text("five", "thirty"), File.ReadAllText(Path.Combine(d, "n.txt")));
+        Buttons("Revert chunk…").Single().Command!.Execute(Buttons("Revert chunk…").Single().CommandParameter);
+        await Until(() => _w.OwnedWindows.Count == 1, "asks again");
+        _w.OwnedWindows.Single().Close(true);
+        await Until(() => r.Tree.Unstaged.Count == 0, "reverted");
+        Assert.Equal(Text("five", "30"), File.ReadAllText(Path.Combine(d, "n.txt")));
+
+        r.Tree.Select(r.Tree.Staged[0]);
+        await Until(() => Buttons("Unstage chunk").Count == 1, "staged chunk shown");
+        Assert.Empty(Buttons("Stage chunk"));
+        var unstage = Buttons("Unstage chunk").Single();
+        unstage.Command!.Execute(unstage.CommandParameter);
+        await Until(() => r.Tree.Staged.Count == 0 && r.Tree.Unstaged.Count == 1, "unstaged");
+        Assert.Equal("", r.Tree.Error);
+    });
+
+    [Fact]
     public Task Amend_changes_the_last_commit_and_warns_when_it_is_pushed() => Ui(async () =>
     {
         var d = _s.Clone("app");
