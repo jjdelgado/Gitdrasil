@@ -40,6 +40,7 @@
     <Style Selector="Border.diff.added"><Setter Property="Background" Value="{DynamicResource DiffAdded}" /></Style>
     <Style Selector="Border.diff.removed"><Setter Property="Background" Value="{DynamicResource DiffRemoved}" /></Style>
     <Style Selector="Border.diff.hunk"><Setter Property="Background" Value="{DynamicResource DiffHunk}" /></Style>
+    <Style Selector="ListBox.diff ListBoxItem:selected Border.diff"><Setter Property="Background" Value="{DynamicResource RowSelected}" /></Style>
     <Style Selector="Border.diff.hunk StackPanel > TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
     <Style Selector="Border.diff.note TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontStyle" Value="Italic" /></Style>
     <Style Selector="ListBox.files ListBoxItem"><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="0" /></Style>
@@ -481,7 +482,13 @@
                                   <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" Classes="pane" Text="{Binding DiffTitle}" Margin="4,0,0,6" Height="28" Padding="0,6,0,0"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                   <ListBox x:Name="DiffList" Classes="diff" ItemsSource="{Binding Diff}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4"
-                                           ScrollViewer.HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Card}">
+                                           ScrollViewer.HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Card}"
+                                           SelectionMode="Multiple" KeyDown="OnDiffKeyDown" PointerMoved="OnDiffPointerMoved" Loaded="OnDiffLoaded">
+                                    <ListBox.ContextMenu>
+                                      <ContextMenu>
+                                        <MenuItem Header="Copy" InputGesture="Ctrl+C" Click="OnCopyLines" />
+                                      </ContextMenu>
+                                    </ListBox.ContextMenu>
                                     <ListBox.ItemTemplate>
                                       <DataTemplate x:DataType="vm:DiffRowViewModel">
                                         <Border Classes="diff" Classes.added="{Binding IsAdded}" Classes.removed="{Binding IsRemoved}"

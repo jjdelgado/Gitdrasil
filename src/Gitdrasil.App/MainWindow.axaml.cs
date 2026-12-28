@@ -92,6 +92,62 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: FileChangeViewModel f }) await f.Owner.ToggleAsync(f);
     }
 
+    /// <summary>Row of the diff where the left button went down, for selecting lines by dragging. -1 when not on a row.</summary>
+    private int _dragFrom = -1;
+
+    private void OnDiffLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ListBox list) return;
+        if (list.ContextMenu is { } menu) menu.Tag = list; // for OnCopyLines
+        list.RemoveHandler(PointerPressedEvent, OnDiffPointerPressed); // Loaded comes again when the panel is reopened
+        list.AddHandler(PointerPressedEvent, OnDiffPointerPressed, RoutingStrategies.Tunnel); // before the row handles it
+    }
+
+    private void OnDiffPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        _dragFrom = -1;
+        if (sender is not ListBox list || e.Source is not Visual v || !e.GetCurrentPoint(list).Properties.IsLeftButtonPressed
+            || (e.KeyModifiers & ~KeyModifiers.Alt) != 0 || v.FindAncestorOfType<Button>(true) != null) return;
+        if (v.FindAncestorOfType<ListBoxItem>(true) is { } item) _dragFrom = list.IndexFromContainer(item);
+    }
+
+    /// <summary>Dragging over the diff selects the lines passed, and scrolls at the top and bottom edges.</summary>
+    private void OnDiffPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragFrom < 0 || sender is not ListBox list || _dragFrom >= list.ItemCount) return;
+        if (!e.GetCurrentPoint(list).Properties.IsLeftButtonPressed) { _dragFrom = -1; return; }
+        var y = e.GetPosition(list).Y;
+        var rows = list.GetRealizedContainers().Select(c => (Index: list.IndexFromContainer(c), Top: c.TranslatePoint(default, list)?.Y ?? 0, c.Bounds.Height))
+            .Where(r => r.Index >= 0 && r.Top + r.Height > 0 && r.Top < list.Bounds.Height).OrderBy(r => r.Index).ToList();
+        if (rows.Count == 0) return;
+        var to = y < 0 ? Math.Max(rows[0].Index - 1, 0)
+            : y > list.Bounds.Height ? Math.Min(rows[^1].Index + 1, list.ItemCount - 1)
+            : rows.LastOrDefault(r => r.Top <= y, rows[0]).Index;
+        var (first, last) = (Math.Min(_dragFrom, to), Math.Max(_dragFrom, to));
+        var chosen = list.Selection.SelectedIndexes;
+        if (chosen.Count == last - first + 1 && chosen[0] == first && chosen[^1] == last) return;
+        list.Selection.BeginBatchUpdate();
+        list.Selection.Clear();
+        list.Selection.SelectRange(first, last);
+        list.Selection.EndBatchUpdate();
+        list.ScrollIntoView(to);
+    }
+
+    private async void OnDiffKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (sender is not ListBox list || Application.Current?.PlatformSettings?.HotkeyConfiguration.Copy.Any(g => g.Matches(e)) != true) return;
+        e.Handled = true;
+        await CopyLinesAsync(list);
+    }
+
+    private async void OnCopyLines(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Parent: ContextMenu { Tag: ListBox list } }) await CopyLinesAsync(list);
+    }
+
+    private static Task CopyLinesAsync(ListBox list) => list.DataContext is WorkingTreeViewModel t
+        ? t.CopyLinesAsync(list.Selection.SelectedIndexes.Order().Where(i => i < t.Diff.Count).Select(i => t.Diff[i])) : Task.CompletedTask;
+
     /// <summary>Ctrl+Enter commits from the message box.</summary>
     private void OnCommitKeyDown(object? sender, KeyEventArgs e)
     {

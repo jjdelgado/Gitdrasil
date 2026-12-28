@@ -31,6 +31,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
     add to `.gitignore`, stop tracking, and remove.
   - Right: the changes in the selected file. Each chunk of a modified file has its own buttons: *Stage chunk* and
     *Revert chunk…* (after asking) for changes that are not staged, *Unstage chunk* for staged ones.
+    Drag over lines, or Shift/Ctrl+click them, and copy with Ctrl+C or a right-click: the code only, without markers and
+    line numbers. This works in the history, stashes and tags too.
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
     *Amend last commit* fills in the last message and replaces that commit instead (with any staged files). If a remote
     already has it, a warning says so, Commit & push is off (it would need a force push), and Amend asks first.
