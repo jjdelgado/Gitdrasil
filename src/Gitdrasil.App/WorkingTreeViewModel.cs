@@ -19,6 +19,8 @@ public sealed record DiffRowViewModel(DiffLine Line, FileChangeViewModel? File =
     public bool IsRemoved => Line.Kind == DiffKind.Removed;
     public bool IsHunk => Line.Kind is DiffKind.Hunk or DiffKind.Header;
     public bool IsNote => Line.Kind == DiffKind.Note;
+    /// <summary>A line of the file, rather than a chunk header or a remark.</summary>
+    public bool IsCode => Line.Kind is DiffKind.Context or DiffKind.Added or DiffKind.Removed;
 }
 
 public partial class FileChangeViewModel(WorkingTreeViewModel owner, FileChange change, bool inStaged) : ObservableObject
@@ -209,7 +211,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         catch (Exception e) when (e is IOException or InvalidOperationException) { lines = [new(DiffKind.Note, e.Message)]; }
         if (version != _diffVersion) return; // another file was chosen meanwhile
         DiffTitle = (f.InStaged ? "Staged · " : "Not staged · ") + f.Change.Path;
-        Diff = [.. lines.Select(l => new DiffRowViewModel(l, f))];
+        ShowLines(lines.Select(l => new DiffRowViewModel(l, f)));
     }
 
     /// <summary>The selected files of that list when the clicked file is one of them, otherwise just the clicked file.</summary>
@@ -222,6 +224,22 @@ public partial class WorkingTreeViewModel : ObservableObject
     [RelayCommand] private Task UnstageAsync(FileChangeViewModel f) => DoAsync(() => _tree.UnstageAsync(Changes(Targets(f).Where(t => t.InStaged))));
     [RelayCommand] private Task StageAllAsync() => DoAsync(() => _tree.StageAsync(Changes(Unstaged)));
     [RelayCommand] private Task UnstageAllAsync() => DoAsync(() => _tree.UnstageAsync(Changes(Staged)));
+
+    /// <summary>An unchanged diff stays as it is, so a refresh does not lose the selected lines or the scroll position.</summary>
+    private void ShowLines(IEnumerable<DiffRowViewModel> rows)
+    {
+        List<DiffRowViewModel> list = [.. rows];
+        if (!list.SequenceEqual(Diff)) Diff = list;
+    }
+
+    /// <summary>Copies lines of the diff as they are in the file: no markers, line numbers or chunk headers.</summary>
+    public async Task CopyLinesAsync(IEnumerable<DiffRowViewModel> rows)
+    {
+        var code = rows.Where(r => r.IsCode).Select(r => r.Line.Text).ToList();
+        if (code.Count == 0) return;
+        await Row.Main.CopyText(string.Join(Environment.NewLine, code));
+        Row.Main.StatusText = $"Copied {Lines(code.Count)}";
+    }
 
     [RelayCommand] private Task StageChunkAsync(DiffRowViewModel d) => ChunkAsync(d, _tree.StageChunkAsync);
     [RelayCommand] private Task UnstageChunkAsync(DiffRowViewModel d) => ChunkAsync(d, _tree.UnstageChunkAsync);

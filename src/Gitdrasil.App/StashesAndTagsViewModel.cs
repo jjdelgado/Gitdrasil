@@ -85,7 +85,7 @@ public partial class WorkingTreeViewModel
         catch (Exception e) when (e is IOException or InvalidOperationException) { lines = [new(DiffKind.Note, e.Message)]; }
         if (version != _diffVersion) return;
         DiffTitle = item.DiffTitle;
-        Diff = [.. lines.Select(l => new DiffRowViewModel(l))];
+        ShowLines(lines.Select(l => new DiffRowViewModel(l)));
     }
 
     private void HideRef()

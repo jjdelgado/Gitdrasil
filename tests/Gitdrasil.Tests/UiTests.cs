@@ -705,6 +705,85 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task Lines_of_the_diff_are_selected_and_copied_without_markers() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        _s.Git(d, "config", "core.autocrlf", "false");
+        string Text(string five) => string.Concat(Enumerable.Range(1, 400).Select(i => (i == 5 ? five : i > 200 && five != "\told" ? $"changed {i}" : $"line {i}") + "\n"));
+        _s.Commit(d, "n.txt", Text("\told"));
+        Sandbox.Write(d, "n.txt", Text("\tnew"));
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        r.IsExpanded = true;
+        await Until(() => r.Tree.Unstaged.Count == 1, "changes listed");
+        r.Tree.Select(r.Tree.Unstaged[0]);
+        await Until(() => r.Tree.Diff.Count > 400, "diff shown");
+        var list = Find<ListBox>(l => l.Name == "DiffList").Single();
+        await Until(() => list.ContainerFromIndex(8) != null, "lines drawn");
+        string? copied = null;
+        _vm.CopyText = t => { copied = t; return Task.CompletedTask; };
+        string Joined(params string[] lines) => string.Join(Environment.NewLine, lines);
+        Point At(int row) { var c = list.ContainerFromIndex(row)!; return c.TranslatePoint(new Point(120, c.Bounds.Height / 2), _w)!.Value; }
+        void Drag(Point from, Point to)
+        {
+            _w.MouseDown(from, MouseButton.Left);
+            _w.MouseMove(new Point(from.X, (from.Y + to.Y) / 2), RawInputModifiers.LeftMouseButton);
+            _w.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            _w.MouseUp(to, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        }
+        async Task<string?> Copy() { copied = null; _w.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control); await Idle(); return copied; }
+
+        // Rows: 0 the chunk header, 1-3 lines 2 to 4, 4 the old line 5, 5 the new one, 6 line 6.
+        await Task.Delay(700); // or the press joins the previous test's last click as a double-click
+        Drag(At(3), At(6));
+        Assert.Equal([3, 4, 5, 6], list.Selection.SelectedIndexes);
+        Assert.Equal(Joined("line 4", "\told", "\tnew", "line 6"), await Copy()); // tabs kept, no markers or numbers
+        Assert.Equal("Copied 4 lines", _vm.StatusText);
+        Shot("copy-light");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); Shot("copy-dark"); _vm.Theme = "Light"; Dispatcher.UIThread.RunJobs();
+
+        // A refresh that finds nothing new keeps the selection.
+        await _vm.RefreshStatusesAsync(); await Idle();
+        Assert.Equal([3, 4, 5, 6], list.Selection.SelectedIndexes);
+
+        // Upwards, over the header, which is not code.
+        await Task.Delay(700);
+        Drag(At(2), At(0));
+        Assert.Equal(Joined("line 2", "line 3"), await Copy());
+
+        // Shift adds up to a line, Ctrl adds or removes one.
+        await Task.Delay(700);
+        void Press(int row, RawInputModifiers mods) { _w.MouseDown(At(row), MouseButton.Left, mods); _w.MouseUp(At(row), MouseButton.Left, mods); Dispatcher.UIThread.RunJobs(); }
+        Press(3, RawInputModifiers.None);
+        Press(6, RawInputModifiers.Shift);
+        Press(4, RawInputModifiers.Control);
+        Assert.Equal(Joined("line 4", "\tnew", "line 6"), await Copy());
+
+        // The right button keeps the selection and offers Copy.
+        _w.MouseDown(At(5), MouseButton.Right); _w.MouseUp(At(5), MouseButton.Right); Dispatcher.UIThread.RunJobs();
+        Assert.True(list.ContextMenu!.IsOpen);
+        copied = null;
+        list.ContextMenu.Items.OfType<MenuItem>().Single().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(Joined("line 4", "\tnew", "line 6"), copied);
+        list.ContextMenu.Close();
+
+        // Dragging past the bottom scrolls on.
+        await Task.Delay(700);
+        var from = At(6);
+        var below = list.TranslatePoint(new Point(120, list.Bounds.Height + 20), _w)!.Value;
+        _w.MouseDown(from, MouseButton.Left);
+        for (var i = 0; i < 40; i++) { _w.MouseMove(new Point(below.X + i % 2, below.Y), RawInputModifiers.LeftMouseButton); Dispatcher.UIThread.RunJobs(); _w.UpdateLayout(); }
+        _w.MouseUp(below, MouseButton.Left);
+        Assert.True(list.Selection.SelectedIndexes.Count > 40, $"{list.Selection.SelectedIndexes.Count} selected");
+        Assert.Equal(6, list.Selection.SelectedIndexes[0]);
+
+        list.Focus();
+        _w.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(r.Tree.Diff.Count(l => l.IsCode), (await Copy())!.Split(Environment.NewLine).Length);
+    });
+
+    [Fact]
     public Task Amend_changes_the_last_commit_and_warns_when_it_is_pushed() => Ui(async () =>
     {
         var d = _s.Clone("app");
