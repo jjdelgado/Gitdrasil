@@ -31,7 +31,7 @@ public partial class FileChangeViewModel(WorkingTreeViewModel owner, FileChange 
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Name), nameof(Folder), nameof(Letter), nameof(Tip), nameof(IsUntracked),
-        nameof(IsTracked), nameof(CanStopTracking), nameof(CanStage))]
+        nameof(IsTracked), nameof(CanStopTracking), nameof(CanStage), nameof(IsConflict), nameof(CanMerge))]
     private FileChange _change = change;
 
     public bool IsSelected => (InStaged ? Owner.StagedSelection : Owner.UnstagedSelection).SelectedItems.Contains(this);
@@ -42,7 +42,9 @@ public partial class FileChangeViewModel(WorkingTreeViewModel owner, FileChange 
     public string Tip => $"{Change.Path}\n{Change.Describe(InStaged).Text}";
     public bool IsUntracked => Change.Kind == ChangeKind.Untracked;
     public bool IsTracked => !IsUntracked;
-    public bool CanStage => InUnstaged && IsTracked;
+    public bool IsConflict => Change.Kind == ChangeKind.Conflict;
+    public bool CanMerge => Change.HasBothSides;
+    public bool CanStage => InUnstaged && IsTracked && !IsConflict;
     /// <summary>Only for files in the last commit; a new file is simply unstaged.</summary>
     public bool CanStopTracking => IsTracked && Change.X != 'A' && Change.Kind != ChangeKind.Conflict;
 }
@@ -78,14 +80,17 @@ public partial class WorkingTreeViewModel : ObservableObject
     [ObservableProperty] private string _pushLabel = "Push";
     [ObservableProperty] private IReadOnlyList<DiffRowViewModel> _diff = [];
     [ObservableProperty] private string _diffTitle = "";
-    [ObservableProperty] private FileChangeViewModel? _focused;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsConflictShown), nameof(CanMergeShown))]
+    private FileChangeViewModel? _focused;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand))]
     private string _message = "";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand), nameof(PushCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CommitCommand), nameof(CommitAndPushCommand), nameof(PushCommand),
+        nameof(FinishMergeCommand), nameof(AbortMergeCommand))]
     private bool _isWorking;
 
     /// <summary>The commit box replaces the last commit instead of adding one.</summary>
@@ -100,7 +105,7 @@ public partial class WorkingTreeViewModel : ObservableObject
     private LastCommit? _last;
 
     public string CommitLabel => Amend ? "Amend" : "Commit";
-    public string CommitTip => Amend ? "Replace the last commit with this message and the staged files" : "Commit the staged files";
+    public string CommitTip => ConflictCount > 0 ? "Resolve the conflicts first" : Amend ? "Replace the last commit with this message and the staged files" : "Commit the staged files";
 
     partial void OnAmendChanged(bool value) => _ = AmendChangedAsync(value);
 
@@ -137,10 +142,12 @@ public partial class WorkingTreeViewModel : ObservableObject
         await _loadGate.WaitAsync();
         try
         {
+            var pending = _tree.GetPendingAsync();
             var (files, error) = await _tree.GetChangesAsync();
             if (files == null) { Error = error; return; }
             Update(Staged, [.. files.Where(f => f.IsStaged)], true);
             Update(Unstaged, [.. files.Where(f => f.IsUnstaged)], false);
+            ShowPending(await pending);
         }
         finally { _loadGate.Release(); }
         StagedTitle = $"Staged ({Staged.Count})";
@@ -210,7 +217,7 @@ public partial class WorkingTreeViewModel : ObservableObject
         try { lines = await _tree.GetDiffAsync(f.Change, f.InStaged); }
         catch (Exception e) when (e is IOException or InvalidOperationException) { lines = [new(DiffKind.Note, e.Message)]; }
         if (version != _diffVersion) return; // another file was chosen meanwhile
-        DiffTitle = (f.InStaged ? "Staged · " : "Not staged · ") + f.Change.Path;
+        DiffTitle = (f.InStaged ? "Staged · " : f.IsConflict ? "Conflict · " : "Not staged · ") + f.Change.Path;
         ShowLines(lines.Select(l => new DiffRowViewModel(l, f)));
     }
 
@@ -220,9 +227,9 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     private static List<FileChange> Changes(IEnumerable<FileChangeViewModel> files) => [.. files.Select(f => f.Change)];
 
-    [RelayCommand] private Task StageAsync(FileChangeViewModel f) => DoAsync(() => _tree.StageAsync(Changes(Targets(f).Where(t => t.InUnstaged))));
+    [RelayCommand] private Task StageAsync(FileChangeViewModel f) => StageFilesAsync(Changes(Targets(f).Where(t => t.InUnstaged)));
     [RelayCommand] private Task UnstageAsync(FileChangeViewModel f) => DoAsync(() => _tree.UnstageAsync(Changes(Targets(f).Where(t => t.InStaged))));
-    [RelayCommand] private Task StageAllAsync() => DoAsync(() => _tree.StageAsync(Changes(Unstaged)));
+    [RelayCommand] private Task StageAllAsync() => StageFilesAsync(Changes(Unstaged));
     [RelayCommand] private Task UnstageAllAsync() => DoAsync(() => _tree.UnstageAsync(Changes(Staged)));
 
     /// <summary>An unchanged diff stays as it is, so a refresh does not lose the selected lines or the scroll position.</summary>
@@ -301,8 +308,11 @@ public partial class WorkingTreeViewModel : ObservableObject
 
     private static string Describe(List<FileChangeViewModel> files) => files.Count == 1 ? files[0].Name : $"{files.Count} files";
 
-    /// <summary>A commit needs staged files; amending can change only the message.</summary>
-    private bool CanCommit => !IsWorking && Message.Trim() != "" && (Amend ? _last != null : Staged.Count > 0);
+    /// <summary>
+    /// A commit needs staged files; amending can change only the message, and a merge may end up with nothing staged
+    /// when every conflict was resolved with our own version.
+    /// </summary>
+    private bool CanCommit => !IsWorking && ConflictCount == 0 && Message.Trim() != "" && (Amend ? _last != null : Staged.Count > 0 || IsMerging);
 
     /// <summary>A pushed commit that was amended needs a force push, which Gitdrasil does not do.</summary>
     private bool CanCommitAndPush => CanCommit && !(Amend && _last?.IsPushed == true);

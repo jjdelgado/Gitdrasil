@@ -13,6 +13,8 @@ public sealed record FileChange(string Path, string? OldPath, char X, char Y, Ch
     public bool IsStaged => Kind is ChangeKind.Ordinary or ChangeKind.Renamed && X != '.';
     public bool IsUnstaged => Kind is ChangeKind.Conflict or ChangeKind.Untracked || Y != '.';
     public bool IsTracked => Kind != ChangeKind.Untracked;
+    /// <summary>A conflict between two versions of the content, rather than one with a deleted or renamed file.</summary>
+    public bool HasBothSides => Kind == ChangeKind.Conflict && (X, Y) is ('U', 'U') or ('A', 'A');
 
     /// <summary>Letter and description for one of the two lists.</summary>
     public (string Letter, string Text) Describe(bool staged)
@@ -164,7 +166,7 @@ public sealed partial class WorkingTree(string path, GitRunner git)
                 for (var i = 0; i < shown; i++) lines[heads[i]] = lines[heads[i]] with { Chunk = chunks[i] };
         }
         return lines.Count > 0 ? lines
-            : f.Kind == ChangeKind.Conflict ? [new(DiffKind.Note, "Conflict: resolve it in your editor, then stage the file")]
+            : f.Kind == ChangeKind.Conflict ? [new(DiffKind.Note, ConflictNote(f))]
             : [new(DiffKind.Note, f.X == 'R' && staged ? "Renamed without changes" : "No changes in the content")];
     }
 

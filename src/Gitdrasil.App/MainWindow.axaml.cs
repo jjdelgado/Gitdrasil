@@ -23,7 +23,8 @@ public partial class MainWindow : Window
         _vm = vm;
         DataContext = vm;
         vm.IsDark = () => ActualThemeVariant == ThemeVariant.Dark;
-        vm.Confirm = ConfirmAsync;
+        vm.Confirm = (title, text, action) => ConfirmAsync(title, text, action);
+        vm.AskResolve = (title, text) => ConfirmAsync(title, text, "Resolve", "Undo the merge");
         vm.AskBranchName = AskBranchNameAsync;
         vm.Ask = AskAsync;
         vm.OpenUri = async u => await Launcher.LaunchUriAsync(u);
@@ -84,6 +85,14 @@ public partial class MainWindow : Window
     }
 
     private void OnDetectEditor(object? sender, RoutedEventArgs e) => _vm.Editor = "";
+
+    private async void OnBrowseMergeTool(object? sender, RoutedEventArgs e)
+    {
+        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Merge tool program" });
+        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) _vm.MergeTool = path;
+    }
+
+    private void OnDetectMergeTool(object? sender, RoutedEventArgs e) => _vm.MergeTool = "";
 
     /// <summary>Double-click moves a file between the staged and unstaged lists.</summary>
     private async void OnFileDoubleTapped(object? sender, TappedEventArgs e)
@@ -162,6 +171,7 @@ public partial class MainWindow : Window
         if (e.Key != Key.Enter || sender is not TextBox box) return;
         if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
         else if (box.Name == "EditorBox") _vm.Editor = box.Text ?? "";
+        else if (box.Name == "MergeToolBox") _vm.MergeTool = box.Text ?? "";
         else _vm.PullRequestTargets = box.Text ?? "";
     }
 
@@ -292,10 +302,10 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: RefViewModel r }) await r.Owner.ShowAsync(r);
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text, string action)
+    private async Task<bool> ConfirmAsync(string title, string text, string action, string cancel = "Cancel")
     {
         var yes = new Button { Content = action, IsDefault = true, Classes = { "accent" } };
-        var no = new Button { Content = "Cancel", IsCancel = true };
+        var no = new Button { Content = cancel, IsCancel = true };
         var dialog = new Window
         {
             Title = "Gitdrasil", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,

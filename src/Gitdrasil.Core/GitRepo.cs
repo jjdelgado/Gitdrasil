@@ -48,6 +48,9 @@ public enum Outcome { Success, Skipped, Failed, NeedsSignIn }
 
 public sealed record OpResult(Outcome Outcome, string Message)
 {
+    /// <summary>The merge stopped at conflicts and was left as it is, to be resolved or undone.</summary>
+    public bool InConflict { get; init; }
+
     public static OpResult Ok(string m) => new(Outcome.Success, m);
     public static OpResult Skip(string m) => new(Outcome.Skipped, m);
     public static OpResult Fail(GitResult r) => new(r.IsAuthFailure ? Outcome.NeedsSignIn : Outcome.Failed, r.Message);
@@ -103,9 +106,10 @@ public sealed class GitRepo(string path, GitRunner git)
 
     /// <summary>
     /// Merges a branch into the checked-out one: a fast-forward when possible, otherwise a merge commit with git's
-    /// default message. A merge that conflicts is undone, so the repository is left as it was.
+    /// default message. A merge that conflicts is undone, so the repository is left as it was, unless
+    /// <paramref name="keepConflicts"/> is set.
     /// </summary>
-    public async Task<OpResult> MergeAsync(Branch b)
+    public async Task<OpResult> MergeAsync(Branch b, bool keepConflicts = false)
     {
         if (b.IsCurrent) return OpResult.Skip($"{b.Name} is the current branch");
         var head = await Git("symbolic-ref", "-q", "--short", "HEAD").ConfigureAwait(false);
@@ -113,17 +117,30 @@ public sealed class GitRepo(string path, GitRunner git)
         var current = head.StdOut.Trim();
         async Task<string> Head() => (await Git("rev-parse", "HEAD").ConfigureAwait(false)).StdOut.Trim();
         var before = await Head();
-        var r = await Git("merge", "--no-edit", (b.IsRemote ? "refs/remotes/" : "refs/heads/") + b.Name).ConfigureAwait(false);
+        // The name as given ends up in the merge message, so the short one, unless it means something else (a tag, say).
+        var full = (b.IsRemote ? "refs/remotes/" : "refs/heads/") + b.Name;
+        var meant = await Git("rev-parse", "--verify", "--quiet", "--symbolic-full-name", b.Name).ConfigureAwait(false);
+        var r = await Git("merge", "--no-edit", meant.StdOut.Trim() == full ? b.Name : full).ConfigureAwait(false);
         if (r.Ok)
             return await Head() == before // compared, not read from git's output, which may be translated
                 ? OpResult.Skip($"{current} already has everything in {b.Name}")
                 : OpResult.Ok($"Merged {b.Name} into {current}");
-        var conflicts = (await Git("diff", "--name-only", "--diff-filter=U").ConfigureAwait(false)).StdOut
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var conflicts = (await Git("diff", "--name-only", "--diff-filter=U", "-z").ConfigureAwait(false)).StdOut
+            .Split('\0', StringSplitOptions.RemoveEmptyEntries);
         if (conflicts.Length == 0) return OpResult.Fail(r); // refused before starting, e.g. changes in the way
-        await Git("merge", "--abort").ConfigureAwait(false);
         var files = conflicts.Length <= 3 ? string.Join(", ", conflicts) : $"{conflicts.Length} files";
-        return new OpResult(Outcome.Failed, $"Merging {b.Name} conflicts in {files}; the merge was undone");
+        var what = $"Merging {b.Name} conflicts in {files}";
+        if (keepConflicts) return new OpResult(Outcome.Skipped, what) { InConflict = true };
+        var undo = await AbortMergeAsync().ConfigureAwait(false);
+        return new OpResult(Outcome.Failed, undo.Outcome == Outcome.Success ? $"{what}; the merge was undone"
+            : $"{what}, and undoing the merge did not work:\n{undo.Message}");
+    }
+
+    /// <summary>Undoes a merge that is not committed yet.</summary>
+    public async Task<OpResult> AbortMergeAsync()
+    {
+        var r = await Git("merge", "--abort").ConfigureAwait(false);
+        return r.Ok ? OpResult.Ok("The merge was undone") : OpResult.Fail(r);
     }
 
     /// <summary>
