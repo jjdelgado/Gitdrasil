@@ -66,9 +66,11 @@
         <Grid.ContextMenu>
           <ContextMenu>
             <MenuItem Header="Stage" Command="{Binding Owner.StageCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanStage}" />
+            <MenuItem Header="Open in merge tool" Command="{Binding Owner.OpenMergeToolCommand}" CommandParameter="{Binding}" IsVisible="{Binding CanMerge}" />
+            <MenuItem Header="Mark as resolved" Command="{Binding Owner.StageCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsConflict}" />
             <MenuItem Header="Add" Command="{Binding Owner.StageCommand}" CommandParameter="{Binding}" IsVisible="{Binding IsUntracked}" />
             <MenuItem Header="Unstage" Command="{Binding Owner.UnstageCommand}" CommandParameter="{Binding}" IsVisible="{Binding InStaged}" />
-            <MenuItem Header="Discard changes…" Command="{Binding Owner.DiscardCommand}" CommandParameter="{Binding}" />
+            <MenuItem Header="Discard changes…" Command="{Binding Owner.DiscardCommand}" CommandParameter="{Binding}" IsVisible="{Binding !IsConflict}" />
             <Separator />
             <MenuItem Header="Open in editor" Command="{Binding Owner.OpenInEditorCommand}" CommandParameter="{Binding}" />
             <MenuItem Header="Open file location" Command="{Binding Owner.RevealCommand}" CommandParameter="{Binding}" />
@@ -218,6 +220,14 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Browse…" Click="OnBrowseEditor" />
                 <Button Content="Detect" Click="OnDetectEditor" />
+              </StackPanel>
+              <TextBlock Text="Merge tool, for conflicts" Margin="0,6,0,0" />
+              <TextBox x:Name="MergeToolBox" Text="{Binding MergeTool, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
+                       PlaceholderText="Detect automatically" />
+              <TextBlock x:Name="MergeToolInfo" Text="{Binding MergeToolInfo}" Classes="muted" Classes.failed="{Binding IsMergeToolWrong}" FontSize="12" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Browse…" Click="OnBrowseMergeTool" />
+                <Button Content="Detect" Click="OnDetectMergeTool" />
               </StackPanel>
               <TextBlock Text="Updates" Margin="0,6,0,0" FontWeight="SemiBold" />
               <ComboBox x:Name="UpdateMode" ItemsSource="{Binding Updates.Modes}" SelectedItem="{Binding Updates.Mode}" HorizontalAlignment="Stretch"
@@ -373,6 +383,22 @@
                               </WrapPanel>
                               <SelectableTextBlock DockPanel.Dock="Top" Text="{Binding Details}" IsVisible="{Binding IsFailed}" Foreground="{DynamicResource Danger}"
                                                    FontSize="12.5" TextWrapping="Wrap" Margin="8,0,0,8" />
+                              <!-- A merge (or rebase, …) that is not finished -->
+                              <Border x:Name="PendingBar" DockPanel.Dock="Top" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}" IsVisible="{Binding HasPending}"
+                                      Background="{DynamicResource RowSelected}" CornerRadius="6" Padding="10,6" Margin="0,0,0,8">
+                                <DockPanel>
+                                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="{Binding IsMerging}">
+                                    <Button x:Name="FinishMergeButton" Classes="accent" Content="Finish merge" Command="{Binding FinishMergeCommand}" ToolTip.ShowOnDisabled="True"
+                                            ToolTip.Tip="Commit the merge, with the message in the commit box or git's default one" />
+                                    <Button x:Name="AbortMergeButton" Content="Abort merge…" Command="{Binding AbortMergeCommand}"
+                                            ToolTip.Tip="Go back to how it was before the merge" />
+                                  </StackPanel>
+                                  <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="PendingTitle" Text="{Binding PendingTitle}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="PendingNote" Text="{Binding PendingNote}" FontSize="12.5" TextWrapping="Wrap" />
+                                  </StackPanel>
+                                </DockPanel>
+                              </Border>
                               <Grid Height="500" ColumnDefinitions="190,6,2*,6,3*" RowDefinitions="*,Auto">
                                 <!-- Branches: thin, local open, remote closed -->
                                 <ScrollViewer Grid.RowSpan="2">
@@ -479,8 +505,14 @@
 
                                 <!-- Diff of the chosen file; empty when none is chosen -->
                                 <DockPanel Grid.Column="4" Grid.RowSpan="{Binding DiffRows}" x:DataType="vm:WorkingTreeViewModel" DataContext="{Binding Tree}">
-                                  <TextBlock x:Name="DiffTitle" DockPanel.Dock="Top" Classes="pane" Text="{Binding DiffTitle}" Margin="4,0,0,6" Height="28" Padding="0,6,0,0"
-                                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                  <DockPanel DockPanel.Dock="Top" Height="28" Margin="4,0,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="{Binding IsConflictShown}">
+                                      <Button x:Name="MergeToolButton" Classes="small" Content="Open in merge tool" Command="{Binding OpenMergeToolCommand}" CommandParameter="{Binding Focused}"
+                                              IsVisible="{Binding CanMergeShown}" />
+                                      <Button x:Name="ResolvedButton" Classes="small" Content="Mark as resolved" Command="{Binding StageCommand}" CommandParameter="{Binding Focused}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DiffTitle" Classes="pane" Text="{Binding DiffTitle}" Padding="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                                  </DockPanel>
                                   <ListBox x:Name="DiffList" Classes="diff" ItemsSource="{Binding Diff}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4"
                                            ScrollViewer.HorizontalScrollBarVisibility="Auto" Background="{DynamicResource Card}"
                                            SelectionMode="Multiple" KeyDown="OnDiffKeyDown" PointerMoved="OnDiffPointerMoved" Loaded="OnDiffLoaded">
@@ -523,7 +555,7 @@
                                       <Button x:Name="PushButton" Content="{Binding PushLabel}" Command="{Binding PushCommand}"
                                               ToolTip.Tip="Push the current branch; the first push sets its upstream" />
                                     </StackPanel>
-                                    <CheckBox x:Name="AmendBox" Content="Amend last commit" IsChecked="{Binding Amend}"
+                                    <CheckBox x:Name="AmendBox" Content="Amend last commit" IsChecked="{Binding Amend}" IsEnabled="{Binding CanAmend}"
                                               ToolTip.Tip="Change the last commit's message, and add the staged files to it" />
                                   </StackPanel>
                                   <StackPanel Grid.Row="1" Grid.ColumnSpan="2">

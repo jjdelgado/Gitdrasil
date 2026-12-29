@@ -95,11 +95,14 @@ public sealed partial class WorkingTree
         return r.Ok ? OpResult.Ok($"{done} {f.Path}") : OpResult.Fail(r);
     }
 
-    /// <summary>The diff of a tracked file in a fixed format, whatever the user's git settings, so its chunks can be applied.</summary>
+    /// <summary>
+    /// The diff of a tracked file in a fixed format, whatever the user's git settings, so its chunks can be applied.
+    /// A conflicted file is compared with our version; git's default there is a diff against both sides at once.
+    /// </summary>
     private Task<GitResult> DiffAsync(FileChange f, bool staged)
     {
         string[] paths = f.OldPath != null && staged ? [f.OldPath, f.Path] : [f.Path];
         return Git(["-c", "diff.suppressBlankEmpty=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U3",
-            "--src-prefix=a/", "--dst-prefix=b/", "-M", .. staged ? ["--cached"] : Array.Empty<string>(), "--", .. paths]);
+            "--src-prefix=a/", "--dst-prefix=b/", "-M", .. staged ? ["--cached"] : f.Kind == ChangeKind.Conflict ? ["--ours"] : Array.Empty<string>(), "--", .. paths]);
     }
 }

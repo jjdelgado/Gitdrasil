@@ -288,6 +288,9 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>Set by the window: asks the user to confirm (title, text, label of the button that goes ahead).</summary>
     public Func<string, string, string, Task<bool>> Confirm { get; set; } = (_, _, _) => Task.FromResult(false);
+
+    /// <summary>A merge conflicts: true to resolve it, false to undo it.</summary>
+    public Func<string, string, Task<bool>> AskResolve { get; set; } = (_, _) => Task.FromResult(false);
     /// <summary>Set by the window: puts text on the clipboard.</summary>
     public Func<string, Task> CopyText { get; set; } = _ => Task.CompletedTask;
     /// <summary>Set by the window: asks for a branch name, given the repository names and a validator.</summary>
@@ -346,6 +349,7 @@ public partial class MainViewModel : ObservableObject
         Settings = store.Load();
         ApplyGitPath();
         ApplyEditor();
+        ApplyMergeTool();
         ApplyAccounts();
         UpdateConnections();
         _favourites = new HashSet<string>(Settings.Favourites, PathComparer);
@@ -449,6 +453,54 @@ public partial class MainViewModel : ObservableObject
     {
         try { _launcher.Edit(file, IsEditorMissing ? throw new InvalidOperationException("The editor set in Preferences was not found") : EditorLocator.Resolve(Settings.Editor) ?? ""); return null; }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { return "Could not open the editor: " + e.Message; }
+    }
+
+    /// <summary>Merge tool executable; empty uses the first known one found.</summary>
+    public string MergeTool
+    {
+        get => Settings.MergeTool;
+        set
+        {
+            value = (value ?? "").Trim().Trim('"');
+            if (value == Settings.MergeTool) return;
+            Settings.MergeTool = value;
+            Save();
+            OnPropertyChanged();
+            ApplyMergeTool();
+        }
+    }
+
+    [ObservableProperty] private string _mergeToolInfo = "";
+    [ObservableProperty] private bool _isMergeToolWrong;
+
+    private void ApplyMergeTool()
+    {
+        var tool = FindMergeTool(out var problem);
+        IsMergeToolWrong = tool == null && Settings.MergeTool != "";
+        MergeToolInfo = tool == null ? problem
+            : (Settings.MergeTool == "" ? "Detected " : "Using ") + $"{MergeTools.Find(tool)?.Name}: {tool}";
+    }
+
+    /// <summary>The program to use, or null with what is wrong.</summary>
+    public string? FindMergeTool(out string problem)
+    {
+        problem = "";
+        if (Settings.MergeTool is { Length: > 0 } set)
+        {
+            if (!File.Exists(set)) problem = "There is no merge tool at the location set in Preferences.";
+            else if (MergeTools.Find(set) == null) problem = $"Gitdrasil does not know how to start {Path.GetFileName(set)}. It knows {MergeTools.Names}.";
+            return problem == "" ? set : null;
+        }
+        var found = _launcher.FindMergeTool();
+        if (found == null) problem = $"No merge tool was found. Install one, or set its location in Preferences: {MergeTools.Names}.";
+        return found;
+    }
+
+    /// <summary>Returns an error, or null.</summary>
+    public string? OpenMergeTool(MergeFiles files, string tool)
+    {
+        try { _launcher.Merge(files, tool); return null; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { return "Could not open the merge tool: " + e.Message; }
     }
 
     /// <summary>Returns an error, or null.</summary>
@@ -928,8 +980,21 @@ public partial class MainViewModel : ObservableObject
         var into = b.Repo.BranchName;
         if (!await Confirm($"Merge {b.Name} into {into}?",
                 $"{b.Repo.Name}: the commits of {b.Name} are added to {into}, with a merge commit when needed. " +
-                "Nothing is pushed. If the merge conflicts, it is undone.", "Merge")) return;
-        await RunOnRowAsync(b.Repo, () => b.Repo.Repo.MergeAsync(b.Branch));
+                "Nothing is pushed. If the merge conflicts, you can resolve it or undo it.", "Merge")) return;
+        var resolving = false;
+        await RunOnRowAsync(b.Repo, async () =>
+        {
+            var r = await b.Repo.Repo.MergeAsync(b.Branch, keepConflicts: true);
+            if (!r.InConflict) return r;
+            resolving = await AskResolve("This merge has conflicts", $"{b.Repo.Name}: {r.Message}. " +
+                "Resolve them now, or undo the merge and leave the repository as it was.");
+            if (resolving) return r with { Message = r.Message + "; resolve them to finish the merge" };
+            var undo = await b.Repo.Repo.AbortMergeAsync();
+            return undo.Outcome == Outcome.Success ? OpResult.Skip($"{r.Message}; the merge was undone") : undo;
+        });
+        if (!resolving) return;
+        b.Repo.IsExpanded = true;
+        await b.Repo.Tree.ShowConflictsAsync();
     }
 
     /// <summary>Runs one operation on one repository, with its result on the row and in the status bar.</summary>

@@ -86,7 +86,7 @@ public partial class CommitFileViewModel(CommitViewModel commit, CommitFile file
 public partial class WorkingTreeViewModel
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowChanges), nameof(DiffRows))]
+    [NotifyPropertyChangedFor(nameof(ShowChanges), nameof(DiffRows), nameof(IsConflictShown), nameof(CanMergeShown))]
     private bool _showHistory;
 
     public bool ShowChanges => !ShowHistory;

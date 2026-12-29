@@ -24,6 +24,10 @@ public sealed class UiTests : IDisposable
         public List<(string File, string Editor)> Edited { get; } = [];
         public void Reveal(string file) => Revealed.Add(file);
         public void Edit(string file, string editor) => Edited.Add((file, editor));
+        public List<(MergeFiles Files, string Tool)> Merged { get; } = [];
+        public string? MergeTool { get; set; } = "/tools/meld";
+        public string? FindMergeTool() => MergeTool;
+        public void Merge(MergeFiles files, string tool) => Merged.Add((files, tool));
     }
 
     private sealed class FakePrs : IPullRequestSource
@@ -102,6 +106,7 @@ public sealed class UiTests : IDisposable
     {
         _w.UpdateLayout();
         var p = c.TranslatePoint(new Point(Math.Min(8, c.Bounds.Width / 2), c.Bounds.Height / 2), _w)!.Value;
+        _w.MouseMove(p, mods); // as a real mouse does: it closes a tooltip that would otherwise catch the click
         for (var i = 0; i < times; i++)
         {
             _w.MouseDown(p, MouseButton.Left, mods);
@@ -1125,5 +1130,126 @@ public sealed class UiTests : IDisposable
         Assert.False(_vm.Updates.CheckNowCommand.CanExecute(null));
         await _vm.Updates.CheckAsync(manual: true);
         Assert.False(_vm.Updates.HasUpdate);
+    });
+
+    /// <summary>A repository where feature/a and master changed the same line.</summary>
+    private async Task<(string Dir, RepoViewModel Row)> ConflictingRepo()
+    {
+        var d = _s.Clone("app");
+        foreach (var (k, v) in new[] { ("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false"), ("core.autocrlf", "false") })
+            _s.Git(d, "config", k, v);
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "file.txt", "one\ntheirs\nthree\n");
+        _s.Git(d, "checkout", "-q", "master"); _s.Commit(d, "file.txt", "one\nmine\nthree\n");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var r = Row("app");
+        await r.LoadBranchesAsync();
+        return (d, r);
+    }
+
+    [Fact]
+    public Task A_conflicting_merge_is_resolved_and_finished_in_the_app() => Ui(async () =>
+    {
+        var (d, r) = await ConflictingRepo();
+        _vm.Confirm = (_, _, _) => Task.FromResult(true);
+        r.Tree.ShowHistory = true;
+        var merge = _vm.MergeAsync(r.LocalBranches.Single(b => b.Name == "feature/a"));
+        await Until(() => _w.OwnedWindows.Count == 1, "asks what to do with the conflicts");
+        var buttons = _w.OwnedWindows.Single().GetVisualDescendants().OfType<Button>().Select(b => b.Content).ToList();
+        Assert.Equal(["Undo the merge", "Resolve"], buttons);
+        _w.OwnedWindows.Single().Close(true);
+        await merge;
+
+        // The row opens on the conflict, with the bar above it.
+        var t = r.Tree;
+        await Until(() => r.IsExpanded && t.ShowChanges && t.Diff.Count > 5, "conflict shown");
+        Assert.Equal("Conflict · file.txt", t.DiffTitle);
+        Assert.Equal(("Merge in progress: Merge branch 'feature/a'", "1 file with conflicts to resolve."), (t.PendingTitle, t.PendingNote));
+        Button Named(string name) => Find<Button>(b => b.Name == name).Single();
+        Assert.False(Named("FinishMergeButton").IsEffectivelyEnabled);
+        Assert.False(Find<CheckBox>(c => c.Name == "AmendBox").Single().IsEffectivelyEnabled);
+        t.Message = "x";
+        Assert.False(t.CommitCommand.CanExecute(null));
+        t.Message = "";
+        Shot("conflict");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        Shot("conflict-dark");
+
+        var menu = Find<Grid>(g => g.DataContext is FileChangeViewModel && g.ContextMenu != null).Single().ContextMenu!;
+        menu.Open(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(["Open in merge tool", "Mark as resolved", "Open in editor", "Open file location", "Copy path", "Remove (delete the file)…"],
+            menu.Items.OfType<MenuItem>().Where(m => m.IsVisible).Select(m => m.Header));
+        menu.Close();
+
+        Click(Named("MergeToolButton"));
+        await Until(() => _launcher.Merged.Count == 1, "merge tool opened");
+        var (files, tool) = _launcher.Merged[0];
+        Assert.Equal(("/tools/meld", "one\nmine\nthree\n", "one\ntheirs\nthree\n"), (tool, File.ReadAllText(files.Mine), File.ReadAllText(files.Theirs)));
+        Directory.Delete(Path.GetDirectoryName(files.Mine)!, true);
+
+        // Markers are still in the file: it asks, and "no" changes nothing.
+        var asked = new List<string>();
+        _vm.Confirm = (title, _, _) => { asked.Add(title); return Task.FromResult(false); };
+        Click(Named("ResolvedButton"));
+        await Until(() => asked.Count == 1, "asks about the markers");
+        await t.StageAllCommand.ExecuteAsync(null);
+        Assert.Equal(["file.txt still has conflict markers", "file.txt still has conflict markers"], asked);
+        Assert.Equal(1, t.ConflictCount);
+
+        // Resolved with our own version: nothing is staged, and the merge can still be finished.
+        Sandbox.Write(d, "file.txt", "one\nmine\nthree\n");
+        await Task.Delay(700); // not a double-click
+        Click(Named("ResolvedButton"));
+        await Until(() => t.ConflictCount == 0 && t.FinishMergeCommand.CanExecute(null), "resolved");
+        Assert.Equal(2, asked.Count);
+        Assert.False(t.IsConflictShown);
+        Assert.Empty(t.Staged);
+        Shot("conflict-resolved");
+        Click(Named("FinishMergeButton"));
+        await Until(() => !t.HasPending && !_vm.IsBusy, "merge finished");
+        Assert.Equal("Merge branch 'feature/a'", _s.Git(d, "log", "-1", "--format=%B"));
+        Assert.True(t.CanAmend);
+    });
+
+    [Fact]
+    public Task A_conflicting_merge_is_undone_when_asked_or_aborted_later() => Ui(async () =>
+    {
+        var (d, r) = await ConflictingRepo();
+        _vm.Confirm = (_, _, _) => Task.FromResult(true);
+        var resolve = false;
+        _vm.AskResolve = (_, _) => Task.FromResult(resolve);
+        var other = r.LocalBranches.Single(b => b.Name == "feature/a");
+        await _vm.MergeAsync(other);
+        Assert.Equal("Merging feature/a conflicts in file.txt; the merge was undone", r.Message);
+        Assert.Equal("", _s.Git(d, "status", "--porcelain"));
+        Assert.False(r.IsExpanded);
+
+        resolve = true;
+        await _vm.MergeAsync(other);
+        await Until(() => r.Tree.IsMerging, "merging");
+        await Until(() => r.Tree.AbortMergeCommand.CanExecute(null), "ready");
+        await r.Tree.AbortMergeCommand.ExecuteAsync(null);
+        await Until(() => !r.Tree.HasPending, "aborted");
+        Assert.Equal("", _s.Git(d, "status", "--porcelain"));
+        Assert.Equal("one\nmine\nthree\n", File.ReadAllText(Path.Combine(d, "file.txt")));
+    });
+
+    [Fact]
+    public Task The_merge_tool_is_detected_or_set_in_the_preferences() => Ui(async () =>
+    {
+        Assert.Equal("Detected Meld: /tools/meld", _vm.MergeToolInfo);
+        var odd = Path.Combine(_s.Work, "notepad.exe");
+        _vm.MergeTool = odd;
+        Assert.True(_vm.IsMergeToolWrong);
+        Assert.StartsWith("There is no merge tool", _vm.MergeToolInfo);
+        File.WriteAllText(odd, ""); _vm.MergeTool = ""; _vm.MergeTool = odd;
+        Assert.StartsWith("Gitdrasil does not know how to start notepad.exe", _vm.MergeToolInfo);
+        var good = Path.Combine(_s.Work, "kdiff3.exe");
+        File.WriteAllText(good, ""); _vm.MergeTool = $"\"{good}\"";
+        Assert.Equal((false, $"Using KDiff3: {good}"), (_vm.IsMergeToolWrong, _vm.MergeToolInfo));
+        Assert.Equal(good, new SettingsStore(_s.SettingsFile).Load().MergeTool);
+        _launcher.MergeTool = null; _vm.MergeTool = "";
+        Assert.False(_vm.IsMergeToolWrong); // none installed is not a mistake
+        Assert.StartsWith("No merge tool was found", _vm.MergeToolInfo);
+        await Task.CompletedTask;
     });
 }

@@ -86,6 +86,18 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(Outcome.Success, r.Outcome);
         Assert.Equal(3, _s.Git(d, "rev-list", "--parents", "-n1", "HEAD").Split(' ').Length); // a merge commit: two parents
         Assert.True(File.Exists(Path.Combine(d, "server.txt")) && File.Exists(Path.Combine(d, "a.txt")));
+        Assert.Equal("Merge remote-tracking branch 'origin/master'", _s.Git(d, "log", "-1", "--format=%s"));
+    }
+
+    [Fact]
+    public async Task Merge_takes_the_branch_even_when_a_tag_has_its_name()
+    {
+        var d = MergeRepo();
+        _s.Git(d, "tag", "feature/a"); // on the commit master is at, so merging the tag would do nothing
+        _s.Git(d, "checkout", "-q", "heads/feature/a", "--"); _s.Git(d, "checkout", "-q", "-B", "feature/a");
+        _s.Commit(d, "a.txt", "a"); _s.Git(d, "checkout", "-q", "master");
+        Assert.Equal(Outcome.Success, (await _s.Repo(d).MergeAsync(Local("feature/a"))).Outcome);
+        Assert.True(File.Exists(Path.Combine(d, "a.txt")));
     }
 
     [Fact]

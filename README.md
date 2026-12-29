@@ -16,7 +16,7 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   Target branches are set in Preferences.
 - Expand a row (▶) to work in that repository:
   - Left: local branches (open) and remote branches (closed). Double-click one to check it out, or right-click it to
-    check it out or merge it into the current branch (after asking; nothing is pushed, and a merge that conflicts is undone).
+    check it out or merge it into the current branch (after asking; nothing is pushed, and when a merge conflicts you choose to resolve it or undo it).
     On a known service the menu also opens the branch's page (*Open in GitHub*, …): a local branch where it is pushed,
     a remote branch on its own remote. The repository's right-click menu has the same item, for the current branch
     (or the repository's page when the branch is not pushed).
@@ -33,10 +33,14 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
     *Revert chunk…* (after asking) for changes that are not staged, *Unstage chunk* for staged ones.
     Drag over lines, or Shift/Ctrl+click them, and copy with Ctrl+C or a right-click: the code only, without markers and
     line numbers. This works in the history, stashes and tags too.
+  - Conflicts: a conflicted file is marked `!`. *Open in merge tool* opens it with both versions, and *Mark as resolved*
+    stages it once you are done (it asks first if conflict markers are still in the file). While a merge is unfinished, a bar offers
+    *Finish merge*, which commits it with the message in the commit box or git's default one, and *Abort merge…*.
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
     *Amend last commit* fills in the last message and replaces that commit instead (with any staged files). If a remote
     already has it, a warning says so, Commit & push is off (it would need a force push), and Amend asks first.
 - Files open in the editor set in Preferences, or in VS Code when it is found, otherwise in the system's default app.
+- The merge tool is set in Preferences, or detected: WinMerge, Meld, KDiff3, Beyond Compare, P4Merge or VS Code.
 - Repositories on the same branch share a colour; grey means only one repository is on that branch.
 - Every text box has a ✕ on the right while it has text, to empty it.
 
@@ -45,6 +49,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Discard and remove ask first. Discarding in *Changes* keeps what is staged; in *Staged* the file goes back to the last commit.
 - Chunk buttons act only on what is shown: if the file changed meanwhile, nothing happens and the changes are shown again.
   New, deleted and conflicted files, and files that are not UTF-8 text, are only staged or discarded as a whole.
+- A file deleted or renamed on one side of a merge cannot be opened in a merge tool: mark it as resolved to keep it, or remove it.
+- An unfinished rebase, cherry-pick or revert is shown, and its conflicts can be resolved, but it is continued or aborted in a console.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
 - Purge fetches with prune, then deletes local branches whose remote branch is gone. It keeps the checked-out branch,
   main branches, and any branch with commits that are on no remote, unless they were fully pushed before the prune

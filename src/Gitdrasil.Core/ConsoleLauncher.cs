@@ -16,6 +16,12 @@ public interface IConsoleLauncher
 
     /// <summary>Opens the file in the editor; empty uses the system's default app for the file.</summary>
     void Edit(string file, string editor);
+
+    /// <summary>The merge tool to use when none is set, or null when none is installed.</summary>
+    string? FindMergeTool();
+
+    /// <summary>Opens a conflicted file in a merge tool.</summary>
+    void Merge(MergeFiles files, string tool);
 }
 
 /// <summary>Finds Visual Studio Code, the editor used when none is set.</summary>
@@ -41,7 +47,7 @@ public static class EditorLocator
     /// <summary>The editor to use: the one set, or VS Code. Null means the system default.</summary>
     public static string? Resolve(string configured) => configured.Trim().Trim('"') is { Length: > 0 } c ? c : Detect();
 
-    private static IEnumerable<string> OnPath(string exe) =>
+    internal static IEnumerable<string> OnPath(string exe) =>
         (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
         .Select(d => Path.Combine(d.Trim('"'), exe)).Where(File.Exists);
 }
@@ -123,6 +129,16 @@ public sealed class ConsoleLauncher : IConsoleLauncher
             ? new ProcessStartInfo(editor) { Arguments = $"\"{file}\"", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden }
             : new ProcessStartInfo(editor) { UseShellExecute = false, ArgumentList = { file } };
         psi.WorkingDirectory = Directory.Exists(dir) ? dir : "";
+        Process.Start(psi)?.Dispose();
+    }
+
+    public string? FindMergeTool() => MergeTools.Detect();
+
+    public void Merge(MergeFiles files, string tool)
+    {
+        var known = MergeTools.Find(tool) ?? throw new InvalidOperationException($"{Path.GetFileName(tool)} is not a merge tool Gitdrasil knows");
+        var psi = new ProcessStartInfo(tool) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(files.Result)! };
+        foreach (var a in known.Arguments(files)) psi.ArgumentList.Add(a);
         Process.Start(psi)?.Dispose();
     }
 
