@@ -174,8 +174,10 @@ public sealed class UiTests : IDisposable
     {
         _s.Clone("one"); _s.Git(_s.Clone("two"), "checkout", "-q", "feature/a");
         _vm.RefreshCommand.Execute(null); await Idle();
-        _vm.BranchFilter = "FEAT"; Assert.Equal(["two"], Shown(_vm.Others));
-        _vm.NameFilter = "on"; Assert.Empty(_vm.Others.Repos);
+        _vm.BranchFilter = "FEAT"; Assert.Equal(["two"], Shown(_vm.Others)); // on it: listed at once
+        await Until(() => _vm.Others.Repos.Count == 2, "the one that only has it follows");
+        Assert.Equal(["two", "one"], Shown(_vm.Others));
+        _vm.NameFilter = "on"; Assert.Equal(["one"], Shown(_vm.Others));
         _vm.BranchFilter = ""; Assert.Equal(["one"], Shown(_vm.Others));
 
         // The ✕ shows only in a box with text, and empties it.
@@ -190,6 +192,44 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task A_branch_is_found_in_every_repository_that_has_it() => Ui(async () =>
+    {
+        var a = _s.Clone("a"); var b = _s.Clone("b"); var c = _s.Clone("c");
+        _s.Git(c, "checkout", "-q", "-b", "topic/ABC-1"); // checked out here
+        _s.Git(b, "branch", "topic/abc-12");              // only a local branch here
+        _vm.RefreshCommand.Execute(null); await Idle();
+
+        _vm.BranchFilter = "abc-1";
+        await Until(() => _vm.Others.Repos.Count == 2, "found in two");
+        Assert.Equal(["c", "b"], Shown(_vm.Others)); // the one on it first
+        Assert.Equal(("", "has topic/abc-12"), (Row("c").FoundBranch, Row("b").FoundBranch));
+        Assert.True(Find<TextBlock>(t => t.Name == "FoundBranch" && t.Text == "has topic/abc-12").Any());
+
+        // Someone pushes it: found after a fetch, without searching again.
+        _s.Git(Path.Combine(_s.Work, "..", "seed-a"), "branch", "topic/ABC-1");
+        _s.Push("a", "x.txt", "x", "topic/ABC-1");
+        _vm.ClearSelectionCommand.Execute(null);
+        Row("a").IsSelected = true;
+        await _vm.FetchCommand.ExecuteAsync(null); await Idle();
+        Assert.Equal(["c", "a", "b"], Shown(_vm.Others));
+        Assert.Equal(("has topic/ABC-1 (remote)", "origin/topic/ABC-1  (remote)"), (Row("a").FoundBranch, Row("a").FoundBranchTip));
+        _w.UpdateLayout(); Shot("branch-search");
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs(); _w.UpdateLayout(); Shot("branch-search-dark"); _vm.Theme = "Light";
+
+        // The remote's name counts only with a slash.
+        _vm.BranchFilter = "origin"; Assert.Empty(Shown(_vm.Others));
+        Assert.Equal("No repository matches the search.", _vm.EmptyText);
+        _vm.BranchFilter = "origin/topic"; Assert.Equal(["a"], Shown(_vm.Others));
+        _vm.BranchFilter = "feature/";
+        Assert.Equal(["a", "b", "c"], Shown(_vm.Others));
+        Assert.Equal("has feature/a and 1 more", Row("a").FoundBranch);
+        Assert.Equal("feature/a  (local)\norigin/feature/a  (remote)\norigin/feature/remote-only  (remote)", Row("a").FoundBranchTip);
+        _vm.BranchFilter = "";
+        Assert.Equal(["a", "b", "c"], Shown(_vm.Others));
+        Assert.All(_vm.All, r => Assert.Equal("", r.FoundBranch));
+    });
+
+    [Fact]
     public Task Selection_by_group_branch_and_modifier_keys() => Ui(async () =>
     {
         foreach (var n in new[] { "a", "b", "c" }) _s.Clone(n);
@@ -199,7 +239,16 @@ public sealed class UiTests : IDisposable
         var group = Find<CheckBox>(c => c.DataContext is GroupViewModel).First();
         Click(group); Assert.Equal(["a", "b", "c"], Sel());
         Click(group); Assert.Empty(Sel());
-        Click(Text("master", Row("a"))); Assert.Equal(["a", "b"], Sel());
+        // A branch label searches for its branch, and a second click ends the search. Nothing is selected.
+        await Task.Delay(700); // not a double-click
+        Click(Text("feature/a", Row("c"))); Assert.Equal("feature/a", _vm.BranchFilter);
+        await Until(() => _vm.Others.Repos.Count == 3, "all three have it");
+        Assert.Equal(["c", "a", "b"], Shown(_vm.Others));
+        await Task.Delay(700);
+        Click(Text("feature/a", Row("c"))); Assert.Equal("", _vm.BranchFilter);
+        Assert.Equal(["a", "b", "c"], Shown(_vm.Others));
+        Assert.Empty(Sel());
+        Row("a").IsSelected = Row("b").IsSelected = true;
         Assert.Null(_vm.Others.IsChecked);
         Assert.Equal("Fetch 2 selected", _vm.FetchLabel);
         _vm.NameFilter = "b"; Assert.Equal("2 selected (1 hidden by search)", _vm.SelectionText); _vm.NameFilter = "";
