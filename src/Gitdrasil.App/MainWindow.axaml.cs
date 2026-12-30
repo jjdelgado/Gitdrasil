@@ -157,6 +157,47 @@ public partial class MainWindow : Window
     private static Task CopyLinesAsync(ListBox list) => list.DataContext is WorkingTreeViewModel t
         ? t.CopyLinesAsync(list.Selection.SelectedIndexes.Order().Where(i => i < t.Diff.Count).Select(i => t.Diff[i])) : Task.CompletedTask;
 
+    /// <summary>While the grip below the panels is dragged: how far below the panels' bottom edge it was taken.</summary>
+    private double? _gripOffset;
+
+    private static Control? PanelsAbove(object? grip) => (grip as Control)?.Parent is Panel p ? p.Children.FirstOrDefault(c => c.Name == "RepoPanels") : null;
+
+    private void OnGripPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (PanelsAbove(sender) is not { } panels || !e.GetCurrentPoint(panels).Properties.IsLeftButtonPressed) return;
+        _gripOffset = e.GetPosition(panels).Y - panels.Bounds.Height;
+        e.Pointer.Capture((Control)sender!);
+        e.Handled = true;
+    }
+
+    private void OnGripMoved(object? sender, PointerEventArgs e)
+    {
+        if (_gripOffset is not { } offset || PanelsAbove(sender) is not { } panels) return;
+        // Measured from the top of the panels, so it stays right when the list scrolls along.
+        var height = e.GetPosition(panels).Y - offset;
+        if (Math.Abs(height - _vm.PanelHeight) < 1) return;
+        _vm.PanelHeight = height;
+        UpdateLayout();
+        ((Control)sender!).BringIntoView(); // dragging past the bottom of the window goes on growing
+    }
+
+    private void OnGripReleased(object? sender, PointerReleasedEventArgs e) => EndGrip();
+    private void OnGripCaptureLost(object? sender, PointerCaptureLostEventArgs e) => EndGrip();
+
+    private void EndGrip()
+    {
+        if (_gripOffset == null) return;
+        _gripOffset = null;
+        _vm.SavePanelHeight();
+    }
+
+    private void OnGripDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        e.Handled = true;
+        _vm.PanelHeight = Gitdrasil.Core.Settings.DefaultPanelHeight;
+        _vm.SavePanelHeight();
+    }
+
     /// <summary>Ctrl+Enter commits from the message box.</summary>
     private void OnCommitKeyDown(object? sender, KeyEventArgs e)
     {

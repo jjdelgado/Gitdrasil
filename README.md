@@ -39,6 +39,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   - Bottom: commit message, then Commit, Commit & push, or Push (Ctrl+Enter commits). The first push of a branch sets its upstream.
     *Amend last commit* fills in the last message and replaces that commit instead (with any staged files). If a remote
     already has it, a warning says so, Commit & push is off (it would need a force push), and Amend asks first.
+  - Drag the grip under the panels to make them taller or shorter; double-click it for the normal height. The height is
+    remembered and is the same for every repository.
 - Files open in the editor set in Preferences, or in VS Code when it is found, otherwise in the system's default app.
 - The merge tool is set in Preferences, or detected: WinMerge, Meld, KDiff3, Beyond Compare, P4Merge or VS Code.
 - Repositories on the same branch share a colour; grey means only one repository is on that branch.
