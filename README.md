@@ -7,7 +7,9 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 
 - Type or browse to a folder. Repositories up to 2 levels deep are listed (see Preferences).
 - Star a repository to move it to Favourites.
-- Select with the checkboxes, a group's checkbox, Ctrl/Shift+click, or click a branch label to select every repo on that branch.
+- Select with the checkboxes, a group's checkbox, Ctrl/Shift+click, or by searching and ticking the group's checkbox.
+- Search for a branch to list every repository that has it, local or on the remote (as of the last fetch). The repositories
+  on it come first; the others say which branch they have. Click a branch label to search for that branch, again to stop.
 - Fetch / Pull / Update master act on the selection, or on everything listed when nothing is selected.
 - Double-click a row for a console, or for its folder: choose in Preferences. Right-click offers both.
 - New branch creates a branch in the selected repositories, from each one's current commit.

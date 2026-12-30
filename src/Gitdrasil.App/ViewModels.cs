@@ -53,6 +53,11 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     [ObservableProperty] private int _ahead;
     private WorkingTreeViewModel? _tree;
 
+    /// <summary>While searching for a branch: the match, when it is not the branch checked out.</summary>
+    [ObservableProperty] private string _foundBranch = "";
+    [ObservableProperty] private string _foundBranchTip = "";
+    private IReadOnlyList<Branch> _branches = [];
+
     /// <summary>Changed files, diff and commit box, shown when the row is expanded.</summary>
     public WorkingTreeViewModel Tree => _tree ??= new WorkingTreeViewModel(this);
 
@@ -74,7 +79,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     [RelayCommand] private void ToggleExpanded() => IsExpanded = !IsExpanded;
     [RelayCommand] private void ToggleLocal() => ShowLocal = !ShowLocal;
     [RelayCommand] private void ToggleRemote() => ShowRemote = !ShowRemote;
-    [RelayCommand] private void SelectSameBranch() => Main.SelectBranch(BranchName);
+    [RelayCommand] private void SearchBranch() => Main.SearchBranch(BranchName);
 
     [RelayCommand] private Task OpenPrAsync() => _prUrl == null ? Task.CompletedTask : Main.OpenUri(new Uri(_prUrl));
     [RelayCommand] private void OpenConsole() => Main.OpenConsole(this);
@@ -134,7 +139,33 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         Sync = string.Join(" ", new[] { s.Ahead > 0 ? $"↑{s.Ahead}" : "", s.Behind > 0 ? $"↓{s.Behind}" : "" }.Where(x => x != ""));
         SyncTip = $"{s.Ahead} commit(s) to push, {s.Behind} to pull ({s.Upstream})";
         if (IsExpanded) await Task.WhenAll(LoadBranchesAsync(), Tree.LoadAsync());
+        else if (Main.IsBranchSearch) await FindBranchesAsync();
     }
+
+    /// <summary>Reads the branches for the search only, so a failure shows nothing.</summary>
+    public async Task FindBranchesAsync()
+    {
+        try { _branches = await Repo.GetBranchesAsync(); }
+        catch (InvalidOperationException) { _branches = []; }
+    }
+
+    /// <summary>Whether the repository has a matching branch, checked out, local or remote; empty text matches everything.</summary>
+    public bool MatchBranch(string text)
+    {
+        if (IsOnBranch(text)) { (FoundBranch, FoundBranchTip) = ("", ""); return true; }
+        // "origin" alone would match every remote branch, so the remote's name counts only when a slash is typed.
+        var found = _branches.Where(b => b.LocalName.Contains(text, StringComparison.OrdinalIgnoreCase)
+                                         || text.Contains('/') && b.Name.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(b => b.LocalName).Select(g => (Name: g.Key, IsLocal: g.Any(b => !b.IsRemote), All: g.ToList()))
+            .OrderBy(g => g.Name.Length).ThenBy(g => g.Name, StringComparer.OrdinalIgnoreCase).ToList(); // the closest match first
+        if (found.Count == 0) { (FoundBranch, FoundBranchTip) = ("", ""); return false; }
+        FoundBranch = $"has {found[0].Name}{(found[0].IsLocal ? "" : " (remote)")}{(found.Count > 1 ? $" and {found.Count - 1} more" : "")}";
+        FoundBranchTip = string.Join("\n", found.SelectMany(g => g.All).Take(20).Select(b => b.Name + (b.IsRemote ? "  (remote)" : "  (local)")))
+            + (found.Sum(g => g.All.Count) > 20 ? "\n…" : "");
+        return true;
+    }
+
+    public bool IsOnBranch(string text) => BranchName.Contains(text, StringComparison.OrdinalIgnoreCase);
 
     public bool IsGitHub => Remote.Provider == HostingProvider.GitHub;
     public bool IsAzure => Remote.Provider == HostingProvider.AzureDevOps;
@@ -164,7 +195,8 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
     {
         try
         {
-            var all = (await Repo.GetBranchesAsync()).Select(b => new BranchViewModel(this, b)).ToList();
+            _branches = await Repo.GetBranchesAsync();
+            var all = _branches.Select(b => new BranchViewModel(this, b)).ToList();
             LocalBranches = all.Where(b => !b.Branch.IsRemote).ToList();
             RemoteBranches = all.Where(b => b.Branch.IsRemote).ToList();
         }
@@ -717,7 +749,38 @@ public partial class MainViewModel : ObservableObject
     // ---- filtering, favourites, selection ----
 
     partial void OnNameFilterChanged(string value) => UpdateView();
-    partial void OnBranchFilterChanged(string value) => UpdateView();
+    partial void OnBranchFilterChanged(string? oldValue, string newValue)
+    {
+        if (string.IsNullOrWhiteSpace(oldValue) && IsBranchSearch) _ = FindBranchesAsync();
+        UpdateView();
+    }
+
+    public bool IsBranchSearch => !string.IsNullOrWhiteSpace(BranchFilter);
+    private bool _findingBranches;
+
+    /// <summary>
+    /// Reads every repository's branches when a search starts; until then nothing needs them. While the search is on,
+    /// they are read again with the status.
+    /// </summary>
+    private async Task FindBranchesAsync()
+    {
+        if (_findingBranches) return;
+        _findingBranches = true;
+        try
+        {
+            using var gate = new SemaphoreSlim(8);
+            await Task.WhenAll(_all.ToList().Select(async r =>
+            {
+                await gate.WaitAsync();
+                try { await r.FindBranchesAsync(); } finally { gate.Release(); }
+            }));
+        }
+        finally { _findingBranches = false; }
+        UpdateView();
+    }
+
+    /// <summary>A click on a branch label searches for that branch; a second click ends the search.</summary>
+    public void SearchBranch(string branch) => BranchFilter = BranchFilter == branch ? "" : branch;
 
     private void UpdateView()
     {
@@ -725,13 +788,15 @@ public partial class MainViewModel : ObservableObject
         var branch = (BranchFilter ?? "").Trim();
         var shown = _all
             .Where(r => r.Name.Contains(name, StringComparison.OrdinalIgnoreCase)
-                     && r.BranchName.Contains(branch, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Path, PathComparer).ToList();
+                     && r.MatchBranch(branch))
+            .OrderBy(r => r.IsOnBranch(branch) ? 0 : 1) // while searching for a branch, those on it come first
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Path, PathComparer).ToList();
         Favourites.SetRepos(shown.Where(r => r.IsFavourite).ToList());
         Others.SetRepos(shown.Where(r => !r.IsFavourite).ToList());
         EmptyText = shown.Count > 0 ? ""
             : Folder.Trim() == "" ? "Choose a folder to list its git repositories."
             : _all.Count == 0 ? "No git repositories found in this folder."
+            : _findingBranches ? "Searching the branches…"
             : "No repository matches the search.";
         UpdateLabels();
     }
@@ -774,13 +839,6 @@ public partial class MainViewModel : ObservableObject
         if (a < 0) a = b;
         Select(() => { for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) list[i].IsSelected = true; });
         _anchor ??= to;
-    }
-
-    public void SelectBranch(string branch)
-    {
-        var same = Shown.Where(r => r.BranchName == branch).ToList();
-        var select = !same.All(r => r.IsSelected);
-        Select(() => same.ForEach(r => r.IsSelected = select));
     }
 
     [RelayCommand]
