@@ -323,12 +323,18 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>A merge conflicts: true to resolve it, false to undo it.</summary>
     public Func<string, string, Task<bool>> AskResolve { get; set; } = (_, _) => Task.FromResult(false);
+    /// <summary>Set by the window: shows a message (title, text) until it is closed.</summary>
+    public Func<string, string, Task> ShowMessage { get; set; } = (_, _) => Task.CompletedTask;
     /// <summary>Set by the window: puts text on the clipboard.</summary>
     public Func<string, Task> CopyText { get; set; } = _ => Task.CompletedTask;
     /// <summary>Set by the window: asks for a branch name, given the repository names and a validator.</summary>
     public Func<IReadOnlyList<string>, Func<string, Task<string?>>, Task<string?>> AskBranchName { get; set; } = (_, _) => Task.FromResult<string?>(null);
     /// <summary>Set by the window: asks for a text, such as a stash message or a tag name. Null when cancelled.</summary>
     public Func<Question, Task<Answer?>> Ask { get; set; } = _ => Task.FromResult<Answer?>(null);
+    /// <summary>Set by the window: asks what to clone, starting from this folder, and where to. Null when cancelled.</summary>
+    public Func<string, Task<CloneRequest?>> AskClone { get; set; } = _ => Task.FromResult<CloneRequest?>(null);
+    /// <summary>Set by the window: scrolls the list to a repository.</summary>
+    public Action<RepoViewModel> ScrollTo { get; set; } = _ => { };
     public Func<Uri, Task> OpenUri { get; set; } = _ => Task.CompletedTask;
     public Func<bool> IsDark { get; set; } = () => false;
     public event Action<string>? ThemeChanged;
@@ -356,7 +362,7 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand), nameof(CloneCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -907,6 +913,63 @@ public partial class MainViewModel : ObservableObject
     }
 
     private bool CanCreateBranch => IsIdle && HasSelection;
+
+    /// <summary>Clones a repository into a chosen folder, then shows it in the list.</summary>
+    [RelayCommand(CanExecute = nameof(IsIdle))]
+    private async Task CloneAsync()
+    {
+        if (await AskClone(Folder.Trim()) is not { } request || IsBusy) return;
+        IsBusy = true;
+        var running = true;
+        var result = OpResult.Skip("Cancelled");
+        using (var cts = _cts = new CancellationTokenSource())
+            try
+            {
+                StatusText = $"Cloning {request.Name}…";
+                var progress = new Progress<string>(l => { if (running && !cts.IsCancellationRequested) StatusText = $"Cloning {request.Name}: {l}"; });
+                var report = ((IProgress<string>)progress).Report;
+                // As for the other operations: a sign-in window only when git cannot do without.
+                result = await request.RunAsync(_git, false, cts.Token, report);
+                if (result.Outcome == Outcome.NeedsSignIn && !cts.IsCancellationRequested)
+                {
+                    StatusText = $"Cloning {request.Name}: waiting for sign-in";
+                    result = await request.RunAsync(_git, true, cts.Token, report);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { result = new OpResult(Outcome.Failed, e.Message); }
+            finally
+            {
+                running = false;
+                _cts = null;
+                IsBusy = false;
+            }
+
+        // git keeps the clone when only checking out its files failed, so it is listed then too.
+        var target = request.Target;
+        if (!System.IO.Path.Exists(System.IO.Path.Combine(target, ".git")))
+        {
+            StatusText = $"Clone {request.Name}: {FirstLine(result.Message)}";
+            if (result.Outcome is Outcome.Failed or Outcome.NeedsSignIn) await ShowMessage($"{request.Name} was not cloned", result.Message);
+            return;
+        }
+        RepoViewModel? Listed() => _all.FirstOrDefault(r => PathComparer.Equals(r.Path, target));
+        var parent = System.IO.Path.GetDirectoryName(target)!;
+        if (Directory.Exists(Folder.Trim())) await RefreshAsync(); else await OpenFolderAsync(parent);
+        if (Listed() == null && await Confirm($"Open {parent}?",
+                $"{request.Name} is cloned there, but the folder open now does not list it. Open its folder instead?", "Open"))
+            await OpenFolderAsync(parent);
+        if (Listed() is not { } row)
+        {
+            StatusText = $"Cloned {target}";
+            return;
+        }
+        if (!Shown.Contains(row)) (NameFilter, BranchFilter) = ("", "");
+        row.SetResult(result.Outcome == Outcome.Success ? RowState.Success : RowState.Failed, result.Message);
+        StatusText = $"{row.Name}: {row.Message}";
+        ScrollTo(row);
+    }
+
+    private static string FirstLine(string text) => text.Split('\n')[0].Trim();
 
     [RelayCommand]
     private void Cancel()

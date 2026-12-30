@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using Gitdrasil.Core;
 
 namespace Gitdrasil.App;
 
@@ -27,6 +28,13 @@ public partial class MainWindow : Window
         vm.AskResolve = (title, text) => ConfirmAsync(title, text, "Resolve", "Undo the merge");
         vm.AskBranchName = AskBranchNameAsync;
         vm.Ask = AskAsync;
+        vm.AskClone = AskCloneAsync;
+        vm.ShowMessage = (title, text) => ConfirmAsync(title, text, "Close", null);
+        vm.ScrollTo = r =>
+        {
+            UpdateLayout();
+            this.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext == r)?.BringIntoView();
+        };
         vm.OpenUri = async u => await Launcher.LaunchUriAsync(u);
         vm.CopyText = async t => { if (Clipboard is { } c) await c.SetTextAsync(t); };
         vm.ThemeChanged += ApplyTheme;
@@ -301,6 +309,70 @@ public partial class MainWindow : Window
         return await dialog.ShowDialog<string?>(this);
     }
 
+    private async Task<CloneRequest?> AskCloneAsync(string start)
+    {
+        var url = new TextBox { Name = "CloneUrlBox", PlaceholderText = "https://… or git@…" };
+        var folder = new TextBox { Name = "CloneFolderBox", Text = start, PlaceholderText = "Folder to clone into" };
+        var name = new TextBox { Name = "CloneNameBox", PlaceholderText = "Taken from the address" };
+        var browse = new Button { Name = "CloneBrowseButton", Content = "Browse…", Margin = new Thickness(8, 0, 0, 0) };
+        var where = new TextBlock { Name = "CloneTarget", TextWrapping = TextWrapping.Wrap, FontSize = 12, Classes = { "muted" } };
+        var error = new TextBlock { Name = "CloneError", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Danger") };
+        var clone = new Button { Name = "CloneOkButton", Content = "Clone", IsDefault = true, Classes = { "accent" } };
+        var no = new Button { Content = "Cancel", IsCancel = true };
+        DockPanel.SetDock(browse, Dock.Right);
+        var dialog = new Window
+        {
+            Title = "Gitdrasil", Width = 560, SizeToContent = SizeToContent.Height, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, RequestedThemeVariant = ActualThemeVariant,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20), Spacing = 6,
+                Children =
+                {
+                    new TextBlock { Text = "Clone a repository", FontSize = 16, FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = "Address", Margin = new Thickness(0, 6, 0, 0) }, url,
+                    new TextBlock { Text = "Into folder", Margin = new Thickness(0, 6, 0, 0) }, new DockPanel { Children = { browse, folder } },
+                    new TextBlock { Text = "Name", Margin = new Thickness(0, 6, 0, 0) }, name,
+                    where, error,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { no, clone } },
+                },
+            },
+        };
+        // The name follows the address until another one is typed.
+        var suggested = "";
+        CloneRequest Request() => new(CloneRequest.CleanUrl(url.Text ?? ""), (folder.Text ?? "").Trim(), (name.Text ?? "").Trim());
+        void Update()
+        {
+            error.Text = "";
+            var r = Request();
+            where.Text = r.Folder != "" && r.Name != "" ? "Clones into " + System.IO.Path.Combine(r.Folder, r.Name) : "";
+        }
+        url.TextChanged += (_, _) =>
+        {
+            var next = CloneRequest.NameFromUrl(url.Text ?? "");
+            if ((name.Text ?? "") == suggested) name.Text = next;
+            suggested = next;
+            Update();
+        };
+        folder.TextChanged += (_, _) => Update();
+        name.TextChanged += (_, _) => Update();
+        browse.Click += async (_, _) =>
+        {
+            var from = System.IO.Path.IsPathFullyQualified(folder.Text ?? "") ? await dialog.StorageProvider.TryGetFolderFromPathAsync(folder.Text!) : null;
+            var picked = await dialog.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder to clone into", SuggestedStartLocation = from });
+            if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) folder.Text = path;
+        };
+        dialog.Opened += (_, _) => url.Focus();
+        clone.Click += (_, _) =>
+        {
+            var r = Request();
+            error.Text = r.Problem();
+            if (string.IsNullOrEmpty(error.Text)) dialog.Close(r);
+        };
+        no.Click += (_, _) => dialog.Close(null);
+        return await dialog.ShowDialog<CloneRequest?>(this);
+    }
+
     private async Task<Answer?> AskAsync(Question q)
     {
         var box = new TextBox { Name = "AskBox", PlaceholderText = q.Placeholder };
@@ -343,10 +415,10 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: RefViewModel r }) await r.Owner.ShowAsync(r);
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text, string action, string cancel = "Cancel")
+    private async Task<bool> ConfirmAsync(string title, string text, string action, string? cancel = "Cancel")
     {
         var yes = new Button { Content = action, IsDefault = true, Classes = { "accent" } };
-        var no = new Button { Content = cancel, IsCancel = true };
+        var no = new Button { Content = cancel, IsCancel = true, IsVisible = cancel != null };
         var dialog = new Window
         {
             Title = "Gitdrasil", Width = 440, SizeToContent = SizeToContent.Height, CanResize = false,

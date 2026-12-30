@@ -89,6 +89,25 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("Merge remote-tracking branch 'origin/master'", _s.Git(d, "log", "-1", "--format=%s"));
     }
 
+    [Theory]
+    [InlineData("--no-commit")]
+    [InlineData("--no-ff --no-commit")]
+    [InlineData("--squash")]
+    public async Task A_merge_is_committed_whatever_the_branch_settings_say(string options)
+    {
+        var d = MergeRepo();
+        _s.Git(d, "checkout", "-q", "feature/a"); _s.Commit(d, "a.txt", "a"); _s.Git(d, "checkout", "-q", "master");
+        _s.Commit(d, "b.txt", "b");
+        _s.Git(d, "config", "branch.master.mergeOptions", options);
+
+        var r = await _s.Repo(d).MergeAsync(Local("feature/a"));
+        Assert.Equal((Outcome.Success, "Merged feature/a into master"), (r.Outcome, r.Message));
+        Assert.Equal("Merge branch 'feature/a'", _s.Git(d, "log", "-1", "--format=%s"));
+        Assert.Equal(3, _s.Git(d, "rev-list", "--parents", "-n1", "HEAD").Split(' ').Length);
+        Assert.Equal("", _s.Git(d, "status", "--porcelain"));
+        Assert.False(File.Exists(Path.Combine(d, ".git", "MERGE_HEAD")));
+    }
+
     [Fact]
     public async Task Merge_takes_the_branch_even_when_a_tag_has_its_name()
     {
