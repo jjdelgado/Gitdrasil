@@ -43,6 +43,8 @@
     <Style Selector="ListBox.diff ListBoxItem:selected Border.diff"><Setter Property="Background" Value="{DynamicResource RowSelected}" /></Style>
     <Style Selector="Border.diff.hunk StackPanel > TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
     <Style Selector="Border.diff.note TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontStyle" Value="Italic" /></Style>
+    <Style Selector="Border.grip > Border"><Setter Property="Background" Value="{DynamicResource Muted}" /><Setter Property="Opacity" Value="0.45" /></Style>
+    <Style Selector="Border.grip:pointerover > Border"><Setter Property="Opacity" Value="1" /></Style>
     <Style Selector="ListBox.files ListBoxItem"><Setter Property="Padding" Value="8,3" /><Setter Property="MinHeight" Value="0" /></Style>
     <Style Selector="ListBox.diff ListBoxItem"><Setter Property="Padding" Value="0" /><Setter Property="MinHeight" Value="0" /></Style>
     <Style Selector="TextBlock.pane"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="12.5" /></Style>
@@ -399,7 +401,7 @@
                                   </StackPanel>
                                 </DockPanel>
                               </Border>
-                              <Grid Height="500" ColumnDefinitions="190,6,2*,6,3*" RowDefinitions="*,Auto">
+                              <Grid x:Name="RepoPanels" DockPanel.Dock="Top" Height="{Binding Main.PanelHeight}" ColumnDefinitions="190,6,2*,6,3*" RowDefinitions="*,Auto">
                                 <!-- Branches: thin, local open, remote closed -->
                                 <ScrollViewer Grid.RowSpan="2">
                                   <StackPanel>
@@ -568,6 +570,13 @@
                                   </StackPanel>
                                 </Grid>
                               </Grid>
+                              <!-- Drag to make the panels taller or shorter -->
+                              <Border x:Name="PanelGrip" Classes="grip" Height="12" Margin="0,4,0,-6" Background="Transparent" Cursor="SizeNorthSouth"
+                                      ToolTip.Tip="Drag to resize, double-click for the normal height" AutomationProperties.Name="Resize the panels"
+                                      PointerPressed="OnGripPressed" PointerMoved="OnGripMoved" PointerReleased="OnGripReleased"
+                                      PointerCaptureLost="OnGripCaptureLost" DoubleTapped="OnGripDoubleTapped">
+                                <Border Width="48" Height="4" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                              </Border>
                             </DockPanel>
                           </Border>
                         </StackPanel>

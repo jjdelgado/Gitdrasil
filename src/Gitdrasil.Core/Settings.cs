@@ -32,6 +32,11 @@ public sealed class Settings
     public bool UpdateToPrereleases { get; set; }
 
     public int Parallel { get; set; } = 6;
+
+    /// <summary>Height of an open repository's lists, diff and commit box; the same for all of them.</summary>
+    public double PanelHeight { get; set; } = DefaultPanelHeight;
+    public const double DefaultPanelHeight = 500;
+
     public List<string> Favourites { get; set; } = [];
 
     public IReadOnlyList<string> MainNames() => Names(MainBranches);

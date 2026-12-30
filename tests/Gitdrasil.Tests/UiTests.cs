@@ -1252,4 +1252,68 @@ public sealed class UiTests : IDisposable
         Assert.StartsWith("No merge tool was found", _vm.MergeToolInfo);
         await Task.CompletedTask;
     });
+
+    [Fact]
+    public Task Panels_are_resized_by_dragging_their_bottom_edge() => Ui(async () =>
+    {
+        _s.Clone("app"); _s.Clone("other");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Row("app").IsExpanded = true;
+        await Until(() => Row("app").LocalBranches.Count == 2, "opened");
+        await Task.Delay(700); // not a double-click with the previous test's last click
+
+        Border Grip(string repo) => Find<Border>(b => b.Name == "PanelGrip" && b.DataContext == Row(repo)).Single();
+        Grid Panels(string repo) => Find<Grid>(g => g.Name == "RepoPanels" && g.DataContext == Row(repo)).Single();
+        Point Middle(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), _w)!.Value;
+        double Saved() => new SettingsStore(_s.SettingsFile).Load().PanelHeight;
+        void Drag(double y)
+        {
+            _w.UpdateLayout();
+            var from = Middle(Grip("app"));
+            _w.MouseMove(from); _w.MouseDown(from, MouseButton.Left);
+            _w.MouseMove(from.WithY(from.Y + y / 2)); _w.MouseMove(from.WithY(from.Y + y));
+            Assert.Equal(500, Saved()); // written once, when let go
+            _w.MouseUp(from.WithY(from.Y + y), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        }
+
+        Assert.Equal(500, Panels("app").Bounds.Height);
+        Grip("app").BringIntoView(); _w.UpdateLayout();
+        Drag(-100);
+        Assert.Equal((400, 400), (Panels("app").Bounds.Height, Saved()));
+        Shot("panels-short");
+        _w.MouseMove(Middle(Grip("app")) + new Point(0, -60)); // no longer held: moving does nothing
+        Assert.Equal(400, _vm.PanelHeight);
+
+        // The other repository has the same height, and it is still there after a restart.
+        Row("other").IsExpanded = true;
+        await Until(() => Find<Grid>(g => g.Name == "RepoPanels" && g.DataContext == Row("other")).Any(), "second opened");
+        Assert.Equal(400, Panels("other").Bounds.Height);
+        _w.Close(); await Open();
+        Assert.Equal(400, _vm.PanelHeight);
+
+        Row("app").IsExpanded = true;
+        await Until(() => Row("app").LocalBranches.Count == 2, "opened again");
+        await Task.Delay(700);
+        Grip("app").BringIntoView(); _w.UpdateLayout();
+        Click(Grip("app"), times: 2);
+        Assert.Equal((500, 500), (Panels("app").Bounds.Height, Saved()));
+
+        // Past the bottom of the window: every move grows the panels further, and the grip stays in view.
+        Grip("app").BringIntoView(); _w.UpdateLayout();
+        await Task.Delay(700);
+        var at = Middle(Grip("app"));
+        _w.MouseMove(at); _w.MouseDown(at, MouseButton.Left);
+        for (var i = 0; i < 12; i++) _w.MouseMove(new Point(at.X, 795 + i % 2));
+        _w.MouseUp(new Point(at.X, 795), MouseButton.Left);
+        Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        Assert.True(_vm.PanelHeight > 700, $"{_vm.PanelHeight}");
+        Assert.InRange(Middle(Grip("app")).Y, 100, 800);
+        Shot("panels-long");
+
+        _vm.PanelHeight = 10;
+        Assert.Equal(320, _vm.PanelHeight); // everything stays usable
+        _vm.PanelHeight = 1e9;
+        Assert.Equal(4000, _vm.PanelHeight);
+    });
 }

@@ -358,6 +358,21 @@ public partial class MainViewModel : ObservableObject
         UpdateView();
     }
 
+    /// <summary>Height of an open repository's panels. Saved by <see cref="SavePanelHeight"/>, not on every step of a drag.</summary>
+    public double PanelHeight
+    {
+        get => Math.Clamp(Settings.PanelHeight, 320, 4000);
+        set
+        {
+            var old = PanelHeight;
+            Settings.PanelHeight = Math.Round(value);
+            Settings.PanelHeight = PanelHeight;
+            if (PanelHeight != old) OnPropertyChanged();
+        }
+    }
+
+    public void SavePanelHeight() => Save();
+
     // ---- preferences ----
 
     public string Theme
