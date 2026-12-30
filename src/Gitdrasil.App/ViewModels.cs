@@ -140,6 +140,7 @@ public partial class RepoViewModel(GitRepo repo, MainViewModel main) : Observabl
         SyncTip = $"{s.Ahead} commit(s) to push, {s.Behind} to pull ({s.Upstream})";
         if (IsExpanded) await Task.WhenAll(LoadBranchesAsync(), Tree.LoadAsync());
         else if (Main.IsBranchSearch) await FindBranchesAsync();
+        _tree?.RuleChanged(); // another branch, or another project
     }
 
     /// <summary>Reads the branches for the search only, so a failure shows nothing.</summary>

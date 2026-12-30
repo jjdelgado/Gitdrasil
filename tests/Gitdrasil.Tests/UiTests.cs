@@ -586,6 +586,80 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task A_message_that_breaks_the_projects_rule_is_asked_about() => Ui(async () =>
+    {
+        var d = _s.Clone("app");
+        foreach (var (k, v) in new[] { ("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false") }) _s.Git(d, "config", k, v);
+        _s.Git(d, "checkout", "-q", "-b", "feature/ABC-12");
+        Sandbox.Write(d, "a.txt", "a"); _s.Git(d, "add", ".");
+        await _vm.OpenFolderAsync(_s.Work); await Idle();
+        var t = Row("app").Tree;
+        Row("app").IsExpanded = true;
+        await Until(() => t.Staged.Count == 1 && !t.IsWorking, "opened");
+        t.Message = "x"; Assert.False(t.HasRuleHint); t.Message = ""; // a folder has no rule
+
+        // The rule is set in the project, with an example.
+        await Choose("Save as project…");
+        TextBox RuleBox() => Part<TextBox>("CommitRuleBox");
+        string? RuleNote() => Part<TextBlock>("CommitRuleNote").Text;
+        Assert.StartsWith("A regular expression", RuleNote());
+        RuleBox().Text = "({branch}"; Dispatcher.UIThread.RunJobs();
+        Press(Part<Button>("SaveProjectButton"));
+        Assert.StartsWith("This pattern does not work", Part<TextBlock>("ProjectError").Text);
+        RuleBox().Text = "{branch}: .+"; Dispatcher.UIThread.RunJobs();
+        Assert.Equal("On feature/ABC-12, messages start with: ABC-12: .+", RuleNote());
+        DialogShot("rule-dialog");
+        Press(Part<Button>("SaveProjectButton")); await Idle();
+        Assert.Equal("{branch}: .+", new SettingsStore(_s.SettingsFile).Load().Projects.Single().CommitRule);
+
+        // The hint, and the button that fills in the start.
+        await Until(() => t.HasRuleHint && Find<Button>(b => b.Name == "FillRuleButton").Any(), "hint");
+        Assert.Equal("Messages in this project start with: ABC-12: .+", t.RuleHint);
+        t.Message = "Add a"; _w.UpdateLayout();
+        Assert.Equal("This does not follow the project's rule: ABC-12: .+", Find<TextBlock>(x => x.Name == "RuleHint").Single().Text);
+        Shot("rule-hint");
+
+        // Committing asks, in a dialog. Cancel commits nothing and keeps the message.
+        var before = _s.Git(d, "rev-parse", "HEAD");
+        Click(Find<Button>(b => b.Name == "CommitButton").Single());
+        await Until(() => _w.OwnedWindows.Count == 1, "asked");
+        DialogShot("rule-ask");
+        Button Answer(string text) => _w.OwnedWindows.Single().GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == text);
+        Press(Answer("Cancel")); await Idle();
+        Assert.Equal((before, "Add a"), (_s.Git(d, "rev-parse", "HEAD"), t.Message));
+        await Task.Delay(700);
+        Click(Find<Button>(b => b.Name == "CommitButton").Single());
+        await Until(() => _w.OwnedWindows.Count == 1, "asked again");
+        Press(Answer("Commit anyway"));
+        await Until(() => t.Message == "", "committed"); await Idle();
+        Assert.Equal("Add a", _s.Git(d, "log", "-1", "--format=%s"));
+
+        // A message that follows it is not asked about.
+        Sandbox.Write(d, "b.txt", "b"); _s.Git(d, "add", ".");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        t.Message = "Add b"; _w.UpdateLayout();
+        await Task.Delay(700);
+        Click(Find<Button>(b => b.Name == "FillRuleButton").Single());
+        Assert.Equal("ABC-12: Add b", t.Message);
+        Assert.False(t.HasRuleHint);
+        await Until(() => Find<TextBox>(b => b.Name == "CommitMessage").Single() is { IsFocused: true, CaretIndex: 13 }, "ready to type on");
+        Click(Find<Button>(b => b.Name == "CommitButton").Single());
+        await Until(() => t.Message == "", "committed without asking"); await Idle();
+        Assert.Equal("ABC-12: Add b", _s.Git(d, "log", "-1", "--format=%s"));
+
+        // The rule follows the branch, and leaves merges alone.
+        _s.Git(d, "checkout", "-q", "master"); _s.Commit(d, "c.txt", "c");
+        _s.Git(d, "merge", "-q", "--no-commit", "feature/ABC-12");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        await Until(() => t.IsMerging, "merging");
+        t.Message = "Bring it in"; Assert.False(t.HasRuleHint);
+        _s.Git(d, "merge", "--abort");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        await Until(() => t.HasRuleHint, "checked again");
+        Assert.EndsWith("master: .+", t.RuleHint);
+    });
+
+    [Fact]
     public Task A_project_says_which_folder_is_missing_and_takes_in_clones() => Ui(async () =>
     {
         var one = _s.Clone("one", sub: "x");

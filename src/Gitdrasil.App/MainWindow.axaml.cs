@@ -246,6 +246,14 @@ public partial class MainWindow : Window
         if (t.CommitCommand.CanExecute(null)) t.CommitCommand.Execute(null);
     }
 
+    /// <summary>After the start of the message is filled in, typing goes on behind it.</summary>
+    private void OnFillRule(object? sender, RoutedEventArgs e)
+    {
+        var box = (sender as Visual)?.GetVisualAncestors().OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>()).FirstOrDefault(b => b.Name == "CommitMessage");
+        box?.Focus();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (box != null) box.CaretIndex = box.Text?.Length ?? 0; }); // once the text is there
+    }
+
     /// <summary>These preferences apply on Enter or when leaving the box, not on every key.</summary>
     private void OnPreferenceKeyDown(object? sender, KeyEventArgs e)
     {

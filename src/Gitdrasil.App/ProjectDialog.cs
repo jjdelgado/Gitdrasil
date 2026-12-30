@@ -15,6 +15,8 @@ public sealed class ProjectDialog : Window
     private readonly HashSet<string> _leftOut;
     private readonly Dictionary<string, (bool Exists, List<string> Repos)> _found = new(Project.PathComparer);
     private readonly TextBox _name = new() { Name = "ProjectNameBox", PlaceholderText = "Name of the project" };
+    private readonly TextBox _rule = new() { Name = "CommitRuleBox", PlaceholderText = "None. For example: {branch}: .+" };
+    private readonly TextBlock _ruleNote = Note("", "CommitRuleNote");
     private readonly StackPanel _list = new() { Name = "ProjectFolders" };
     private readonly TextBlock _error = new() { Name = "ProjectError", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Danger") };
 
@@ -24,6 +26,7 @@ public sealed class ProjectDialog : Window
     {
         _question = question;
         _name.Text = question.Project.Name;
+        _rule.Text = question.Project.CommitRule;
         _leftOut = new(question.Project.LeftOut, Project.PathComparer);
         Title = "Gitdrasil";
         (Width, CanResize, SizeToContent) = (560, false, SizeToContent.Height);
@@ -51,7 +54,8 @@ public sealed class ProjectDialog : Window
                     Child = new ScrollViewer { MaxHeight = 320, MinHeight = 60, Content = _list },
                 },
                 Note("Untick a repository to leave it out. Repositories added to these folders later are included by themselves."),
-                add, _error,
+                add,
+                new TextBlock { Text = "Commit messages start with", Margin = new Thickness(0, 6, 0, 0) }, _rule, _ruleNote, _error,
                 new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { buttons, delete } },
             },
         };
@@ -59,15 +63,17 @@ public sealed class ProjectDialog : Window
         Opened += async (_, _) => { _name.Focus(); await AddAsync(question.Project.Folders); };
         add.Click += async (_, _) => await AddAsync(await pickFolders(this));
         _name.TextChanged += (_, _) => _error.Text = "";
+        _rule.TextChanged += (_, _) => { _error.Text = ""; ShowRule(); };
+        ShowRule();
         cancel.Click += (_, _) => Close(null);
         save.Click += (_, _) =>
         {
             var name = (_name.Text ?? "").Trim();
-            _error.Text = question.CheckName(name) ?? (_folders.Count == 0 ? "Add a folder" : null);
+            _error.Text = question.CheckName(name) ?? (_folders.Count == 0 ? "Add a folder" : Rule.Problem());
             if (!string.IsNullOrEmpty(_error.Text)) return;
             Close(new ProjectAnswer(new Project
             {
-                Name = name, Folders = [.. _folders],
+                Name = name, Folders = [.. _folders], CommitRule = Rule.Pattern,
                 // Also those not found now, e.g. on a drive that is not connected, but not those of removed folders.
                 LeftOut = [.. _leftOut.Where(l => _folders.Any(f => Project.IsIn(l, f))).Order(Project.PathComparer)],
             }));
@@ -79,7 +85,17 @@ public sealed class ProjectDialog : Window
         };
     }
 
-    private static TextBlock Note(string text) => new() { Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Muted") };
+    private CommitRule Rule => new(string.IsNullOrWhiteSpace(_rule.Text) ? "" : _rule.Text);
+
+    private void ShowRule()
+    {
+        const string example = "feature/ABC-12";
+        _ruleNote.Text = Rule is { Pattern: "" }
+            ? "A regular expression. {branch} is the branch name without its prefix. You are asked before a commit that does not follow it."
+            : Rule.Problem() ?? $"On {example}, messages start with: {Rule.Describe(example)}";
+    }
+
+    private static TextBlock Note(string text, string? name = null) => new() { Name = name, Text = text, FontSize = 12, TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Muted") };
 
     private async Task AddAsync(IEnumerable<string> folders)
     {
