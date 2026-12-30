@@ -476,6 +476,154 @@ public sealed class UiTests : IDisposable
         Assert.Equal("New branch: 2 succeeded", _vm.StatusText);
     });
 
+    private T Part<T>(string name) where T : Control => _w.OwnedWindows.Single().GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private void Press(Button b)
+    {
+        b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private void DialogShot(string name)
+    {
+        if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is not { Length: > 0 } dir) return;
+        _w.OwnedWindows.Single().UpdateLayout();
+#pragma warning disable CS0618
+        _w.OwnedWindows.Single().CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
+#pragma warning restore CS0618
+    }
+
+    /// <summary>Opens the project drop-down and clicks an entry.</summary>
+    private async Task Choose(string entry, string shot = "")
+    {
+        await Task.Delay(700);
+        Click(_w.FindControl<Button>("ProjectButton")!);
+        TextBlock? Entry() => _w.GetVisualDescendants().OfType<MenuItem>().SelectMany(m => m.GetVisualDescendants().OfType<TextBlock>()).FirstOrDefault(t => t.Text == entry);
+        await Until(() => Entry() != null, "drop-down with " + entry);
+        await Task.Delay(300); // it fades in
+        if (shot != "") Shot(shot);
+        Click(Entry()!);
+    }
+
+    [Fact]
+    public Task Projects_are_created_switched_edited_and_deleted() => Ui(async () =>
+    {
+        _s.Clone("api", sub: "apps"); _s.Clone("web", sub: "apps"); _s.Clone("old", sub: "apps"); var deploy = _s.Clone("deploy", sub: "tools");
+        var apps = Path.Combine(_s.Work, "apps");
+        await _vm.OpenFolderAsync(apps);
+        Assert.Equal(["api", "old", "web"], Shown(_vm.Others));
+        Assert.Equal(("apps", $"not saved · {apps}"), (_vm.OpenName, _vm.OpenDetail));
+
+        // Saving the open folder as a project, with one more folder (a repository) and one repository left out.
+        _vm.PickFolders = (_, _) => Task.FromResult<IReadOnlyList<string>>([deploy, apps]);
+        await Choose("Save as project…");
+        Assert.Equal("apps", Part<TextBox>("ProjectNameBox").Text);
+        CheckBox[] Boxes() => [.. Part<StackPanel>("ProjectFolders").GetVisualDescendants().OfType<CheckBox>()];
+        await Until(() => Boxes().Length == 3, "repositories listed separately");
+        Press(Part<Button>("AddFolderButton"));
+        await Until(() => Part<StackPanel>("ProjectFolders").Children.OfType<TextBlock>().Any(t => t.Text == "This folder is a repository"), "deploy added");
+        Assert.Equal(3, Boxes().Length); // apps was there already
+        Boxes().Single(b => (string)b.Tag! == Path.Combine(apps, "old")).IsChecked = false;
+        Part<TextBox>("ProjectNameBox").Text = ""; Dispatcher.UIThread.RunJobs();
+        Press(Part<Button>("SaveProjectButton"));
+        Assert.Equal("Enter a name", Part<TextBlock>("ProjectError").Text);
+        Part<TextBox>("ProjectNameBox").Text = "Work_1";
+        Dispatcher.UIThread.RunJobs();
+        DialogShot("project-dialog");
+        Press(Part<Button>("SaveProjectButton")); await Idle();
+        Assert.Equal(["api", "deploy", "web"], Shown(_vm.Others));
+        Assert.Equal(("Work_1", "2 folders", ""), (_vm.OpenName, _vm.OpenDetail, _vm.Folder));
+
+        // New repositories appear by themselves.
+        _s.Clone("fresh", sub: "apps");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Equal(["api", "deploy", "fresh", "web"], Shown(_vm.Others));
+
+        // Just one repository, not saved; the project stays in the list and is a click away. Selection does not carry over.
+        Row("web").IsSelected = true;
+        _vm.PickFolders = (_, _) => Task.FromResult<IReadOnlyList<string>>([deploy]);
+        await Choose("Open folder…"); await Idle();
+        Assert.Equal(["deploy"], Shown(_vm.Others));
+        Assert.Equal(("deploy", 1), (_vm.OpenName, _vm.Settings.Projects.Count));
+        _w.Close(); await Open(); // reopened as it was
+        Assert.Equal(["deploy"], Shown(_vm.Others));
+        await Choose("Work_1", "project-menu"); await Idle();
+        Assert.Equal(["api", "deploy", "fresh", "web"], Shown(_vm.Others));
+        Assert.DoesNotContain(_vm.All, r => r.IsSelected);
+        Shot("project-open");
+        _w.Close(); await Open();
+        Assert.Equal("Work_1", _vm.OpenName);
+
+        // A second one needs another name.
+        await Choose("New project…");
+        Part<TextBox>("ProjectNameBox").Text = "work_1"; Dispatcher.UIThread.RunJobs();
+        Press(Part<Button>("SaveProjectButton"));
+        Assert.Equal("There is already a project named work_1", Part<TextBlock>("ProjectError").Text);
+        Part<TextBox>("ProjectNameBox").Text = "B"; Dispatcher.UIThread.RunJobs();
+        Press(Part<Button>("SaveProjectButton"));
+        Assert.Equal("Add a folder", Part<TextBlock>("ProjectError").Text);
+        _w.OwnedWindows.Single().Close(); await Idle();
+        Assert.Equal("Work_1", _vm.OpenName);
+
+        // Editing: what was left out is unticked, and a removed folder takes its repositories along.
+        await Choose("Edit Work_1…");
+        await Until(() => Boxes().Length == 4, "repositories again");
+        Assert.Equal(["old"], Boxes().Where(b => b.IsChecked == false).Select(b => Path.GetFileName((string)b.Tag!)));
+        Press(Part<StackPanel>("ProjectFolders").GetVisualDescendants().OfType<Button>().Single(b => b.Tag as string == apps));
+        Press(Part<Button>("SaveProjectButton")); await Idle();
+        Assert.Equal(["deploy"], Shown(_vm.Others));
+        Assert.Empty(_vm.Project!.LeftOut);
+
+        // Deleting asks, and touches nothing on disk. The unsaved folder is what is left.
+        await Choose("Edit Work_1…");
+        var dialog = _w.OwnedWindows.Single();
+        Press(Part<Button>("DeleteProjectButton"));
+        Press(dialog.OwnedWindows.Single().GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Delete"));
+        await Until(() => _vm.Project == null, "deleted"); await Idle();
+        Assert.Empty(new SettingsStore(_s.SettingsFile).Load().Projects);
+        Assert.True(Directory.Exists(deploy) && Directory.Exists(apps));
+        Assert.Equal("deploy", _vm.OpenName);
+    });
+
+    [Fact]
+    public Task A_project_says_which_folder_is_missing_and_takes_in_clones() => Ui(async () =>
+    {
+        var one = _s.Clone("one", sub: "x");
+        var (x, gone) = (Path.Combine(_s.Work, "x"), Path.Combine(_s.Work, "gone"));
+        var p = new Project { Name = "P", Folders = [x, one, gone] };
+        _vm.Settings.Projects.Add(p);
+        await _vm.OpenProjectAsync(p); await Idle();
+        Assert.Equal(["one"], Shown(_vm.Others));
+        Assert.Equal($"1 repository. Folder not found: {gone}", _vm.StatusText);
+
+        var server = Path.GetFullPath(Path.Combine(_s.Work, "..", "server-one"));
+        IReadOnlyList<string> places = [];
+        var asked = new List<string>();
+        _vm.Confirm = (title, _, _) => { asked.Add(title); return Task.FromResult(true); };
+        async Task Clone(string folder, string name)
+        {
+            _vm.AskClone = f => { places = f; return Task.FromResult<CloneRequest?>(new(server, folder, name)); };
+            await _vm.CloneCommand.ExecuteAsync(null); await Idle();
+        }
+        await Clone(x, "two");
+        Assert.Equal([x, gone], places); // beside the repository "one", not inside it
+        Assert.Equal(["one", "two"], Shown(_vm.Others));
+        Assert.Empty(asked);
+
+        p.LeftOut.Add(Path.Combine(x, "three")); // left out earlier: cloning it again takes it back in
+        await Clone(x, "three");
+        Assert.Equal(["one", "three", "two"], Shown(_vm.Others));
+        Assert.Empty(p.LeftOut);
+
+        await Clone(Path.Combine(_s.Work, "elsewhere"), "four");
+        Assert.Equal(["Add four to P?"], asked);
+        Assert.Equal(["four", "one", "three", "two"], Shown(_vm.Others));
+        Assert.Equal(Path.Combine(_s.Work, "elsewhere", "four"), new SettingsStore(_s.SettingsFile).Load().Projects.Single().Folders[^1]);
+
+        await _vm.OpenFolderAsync(gone); await Idle();
+        Assert.Equal($"Folder not found: {gone}", _vm.EmptyText);
+    });
+
     [Fact]
     public Task Clone_asks_where_to_and_lists_the_repository() => Ui(async () =>
     {
@@ -485,17 +633,8 @@ public sealed class UiTests : IDisposable
         var asked = new List<string>();
         _vm.Confirm = (title, _, _) => { asked.Add(title); return Task.FromResult(true); };
 
-        T Part<T>(string name) where T : Control => _w.OwnedWindows.Single().GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
         void Ok() { Part<Button>("CloneOkButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
         async Task Start() { await Task.Delay(700); Click(_w.FindControl<Button>("CloneButton")!); }
-        void DialogShot(string name)
-        {
-            if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is not { Length: > 0 } dir) return;
-            _w.OwnedWindows.Single().UpdateLayout();
-#pragma warning disable CS0618
-            _w.OwnedWindows.Single().CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
-#pragma warning restore CS0618
-        }
 
         await Start();
         Assert.Equal(_s.Work, Part<TextBox>("CloneFolderBox").Text); // the open folder, until another is chosen

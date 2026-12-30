@@ -289,8 +289,7 @@ public partial class GroupViewModel(string title) : ObservableObject
 
 public partial class MainViewModel : ObservableObject
 {
-    private static readonly StringComparer PathComparer =
-        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparer PathComparer = Gitdrasil.Core.Project.PathComparer;
 
     private readonly SettingsStore _store;
     private readonly IConsoleLauncher _launcher;
@@ -303,6 +302,7 @@ public partial class MainViewModel : ObservableObject
     private CancellationTokenSource? _cts;
     private bool _bulkSelecting;
     private bool _refreshing;
+    private string _notFound = "";
     private RepoViewModel? _anchor;
 
     public Settings Settings { get; }
@@ -331,8 +331,8 @@ public partial class MainViewModel : ObservableObject
     public Func<IReadOnlyList<string>, Func<string, Task<string?>>, Task<string?>> AskBranchName { get; set; } = (_, _) => Task.FromResult<string?>(null);
     /// <summary>Set by the window: asks for a text, such as a stash message or a tag name. Null when cancelled.</summary>
     public Func<Question, Task<Answer?>> Ask { get; set; } = _ => Task.FromResult<Answer?>(null);
-    /// <summary>Set by the window: asks what to clone, starting from this folder, and where to. Null when cancelled.</summary>
-    public Func<string, Task<CloneRequest?>> AskClone { get; set; } = _ => Task.FromResult<CloneRequest?>(null);
+    /// <summary>Set by the window: asks what to clone, and where to, offering these folders. Null when cancelled.</summary>
+    public Func<IReadOnlyList<string>, Task<CloneRequest?>> AskClone { get; set; } = _ => Task.FromResult<CloneRequest?>(null);
     /// <summary>Set by the window: scrolls the list to a repository.</summary>
     public Action<RepoViewModel> ScrollTo { get; set; } = _ => { };
     public Func<Uri, Task> OpenUri { get; set; } = _ => Task.CompletedTask;
@@ -362,7 +362,8 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand), nameof(CloneCommand))]
+    [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand), nameof(CloneCommand),
+        nameof(OpenProjectCommand), nameof(ChooseFolderCommand), nameof(NewProjectCommand), nameof(SaveAsProjectCommand), nameof(EditProjectCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -392,6 +393,7 @@ public partial class MainViewModel : ObservableObject
         UpdateConnections();
         _favourites = new HashSet<string>(Settings.Favourites, PathComparer);
         _folder = Settings.Folder;
+        _project = Settings.Projects.FirstOrDefault(p => p.Name == Settings.Project);
         _updates = UpdatesViewModel.CreateDefault(this);
         UpdateView();
     }
@@ -638,31 +640,26 @@ public partial class MainViewModel : ObservableObject
 
     // ---- loading ----
 
-    public async Task OpenFolderAsync(string folder)
-    {
-        if (IsBusy) return;
-        Folder = folder;
-        await RefreshAsync();
-    }
-
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private async Task RefreshAsync()
     {
-        var folder = Folder.Trim();
-        if (folder == "") { UpdateView(); return; }
-        if (!Directory.Exists(folder))
+        var (folders, leftOut) = (OpenFolders, Project?.LeftOut ?? []);
+        _notFound = "";
+        if (folders.Count == 0)
         {
             _all.Clear();
+            StatusText = "";
             UpdateView();
-            EmptyText = StatusText = $"Folder not found: {folder}";
+            _ = CheckPullRequestsAsync(); // clears what was there
             return;
         }
         IsBusy = true;
         StatusText = "Looking for repositories…";
         try
         {
-            if (Settings.Folder != folder) { Settings.Folder = folder; Save(); }
-            var paths = await Task.Run(() => RepoScanner.Scan(folder, Settings.ScanDepth));
+            var (paths, missing) = await Task.Run(() => Gitdrasil.Core.Project.Scan(folders, leftOut, Settings.ScanDepth));
+            if (missing.Count > 0) _notFound = "Folder not found: " + string.Join(", ", missing);
+            else if (Project == null && Settings.Folder != folders[0]) { Settings.Folder = folders[0]; Save(); }
             var known = _all.ToDictionary(r => r.Path, PathComparer);
             _all.Clear();
             foreach (var p in paths)
@@ -677,7 +674,10 @@ public partial class MainViewModel : ObservableObject
                     try { await r.LoadRemoteAsync(); } finally { gate.Release(); }
                 }));
             if (!UpdateConnections()) _ = FindAccountsAsync(); // accounts may have been added since
-            StatusText = IsGitMissing ? GitInfo : $"{_all.Count} repositories";
+            var count = _all.Count == 1 ? "1 repository" : $"{_all.Count} repositories";
+            StatusText = IsGitMissing ? GitInfo
+                : _notFound == "" ? count
+                : _all.Count == 0 ? _notFound : $"{count}. {_notFound}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -800,8 +800,9 @@ public partial class MainViewModel : ObservableObject
         Favourites.SetRepos(shown.Where(r => r.IsFavourite).ToList());
         Others.SetRepos(shown.Where(r => !r.IsFavourite).ToList());
         EmptyText = shown.Count > 0 ? ""
-            : Folder.Trim() == "" ? "Choose a folder to list its git repositories."
-            : _all.Count == 0 ? "No git repositories found in this folder."
+            : OpenFolders.Count == 0 ? "Open a folder, or create a project, to list its git repositories."
+            : _all.Count == 0 && _notFound != "" ? _notFound
+            : _all.Count == 0 ? $"No git repositories found in this {(Project == null ? "folder" : "project")}."
             : _findingBranches ? "Searching the branches…"
             : "No repository matches the search.";
         UpdateLabels();
@@ -918,7 +919,9 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private async Task CloneAsync()
     {
-        if (await AskClone(Folder.Trim()) is not { } request || IsBusy) return;
+        // Next to a repository rather than inside it.
+        string[] places = [.. OpenFolders.Select(f => Gitdrasil.Core.Project.IsRepo(f) ? System.IO.Path.GetDirectoryName(f) ?? f : f).Distinct(PathComparer)];
+        if (await AskClone(places) is not { } request || IsBusy) return;
         IsBusy = true;
         var running = true;
         var result = OpResult.Skip("Cancelled");
@@ -954,10 +957,24 @@ public partial class MainViewModel : ObservableObject
         }
         RepoViewModel? Listed() => _all.FirstOrDefault(r => PathComparer.Equals(r.Path, target));
         var parent = System.IO.Path.GetDirectoryName(target)!;
-        if (Directory.Exists(Folder.Trim())) await RefreshAsync(); else await OpenFolderAsync(parent);
-        if (Listed() == null && await Confirm($"Open {parent}?",
-                $"{request.Name} is cloned there, but the folder open now does not list it. Open its folder instead?", "Open"))
-            await OpenFolderAsync(parent);
+        if (Project is { } project)
+        {
+            if (project.LeftOut.Contains(target, PathComparer)) AddToProject(project, target); // cloned again, so it is wanted
+            await RefreshAsync();
+            if (Listed() == null && await Confirm($"Add {request.Name} to {project.Name}?",
+                    $"It is cloned into {parent}, which is not one of the project's folders.", "Add"))
+            {
+                AddToProject(project, target);
+                await RefreshAsync();
+            }
+        }
+        else
+        {
+            if (Directory.Exists(Folder.Trim())) await RefreshAsync(); else await OpenFolderAsync(parent);
+            if (Listed() == null && await Confirm($"Open {parent}?",
+                    $"{request.Name} is cloned there, but the folder open now does not list it. Open its folder instead?", "Open"))
+                await OpenFolderAsync(parent);
+        }
         if (Listed() is not { } row)
         {
             StatusText = $"Cloned {target}";

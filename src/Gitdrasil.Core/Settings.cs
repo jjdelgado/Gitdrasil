@@ -4,7 +4,11 @@ namespace Gitdrasil.Core;
 
 public sealed class Settings
 {
+    /// <summary>The folder opened without a project, if any.</summary>
     public string Folder { get; set; } = "";
+    public List<Project> Projects { get; set; } = [];
+    /// <summary>Name of the open project. Empty when <see cref="Folder"/> is open.</summary>
+    public string Project { get; set; } = "";
     public int ScanDepth { get; set; } = 2;
     public string Theme { get; set; } = "System";
     public string Console { get; set; } = "";
