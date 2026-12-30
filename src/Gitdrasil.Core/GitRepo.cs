@@ -120,7 +120,8 @@ public sealed class GitRepo(string path, GitRunner git)
         // The name as given ends up in the merge message, so the short one, unless it means something else (a tag, say).
         var full = (b.IsRemote ? "refs/remotes/" : "refs/heads/") + b.Name;
         var meant = await Git("rev-parse", "--verify", "--quiet", "--symbolic-full-name", b.Name).ConfigureAwait(false);
-        var r = await Git("merge", "--no-edit", meant.StdOut.Trim() == full ? b.Name : full).ConfigureAwait(false);
+        // --commit and --no-squash: the branch's mergeOptions setting may say otherwise, and would leave the merge uncommitted.
+        var r = await Git("merge", "--no-edit", "--commit", "--no-squash", meant.StdOut.Trim() == full ? b.Name : full).ConfigureAwait(false);
         if (r.Ok)
             return await Head() == before // compared, not read from git's output, which may be translated
                 ? OpResult.Skip($"{current} already has everything in {b.Name}")

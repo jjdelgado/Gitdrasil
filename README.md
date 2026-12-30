@@ -6,6 +6,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 ## Use
 
 - Type or browse to a folder. Repositories up to 2 levels deep are listed (see Preferences).
+- *Clone…* takes an address (or a copied `git clone` command) and a target folder, the open one unless you choose another,
+  and then lists the repository. If the open folder does not cover the target, it offers to open that folder instead.
 - Star a repository to move it to Favourites.
 - Select with the checkboxes, a group's checkbox, Ctrl/Shift+click, or by searching and ticking the group's checkbox.
 - Search for a branch to list every repository that has it, local or on the remote (as of the last fetch). The repositories
@@ -55,6 +57,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   New, deleted and conflicted files, and files that are not UTF-8 text, are only staged or discarded as a whole.
 - A file deleted or renamed on one side of a merge cannot be opened in a merge tool: mark it as resolved to keep it, or remove it.
 - An unfinished rebase, cherry-pick or revert is shown, and its conflicts can be resolved, but it is continued or aborted in a console.
+- Merging always commits, with git's default message, even when the branch's `mergeOptions` setting says `--no-commit` or `--squash`.
+- A clone has no time limit. Cancel removes what was copied so far. Submodules are not cloned.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
 - Purge fetches with prune, then deletes local branches whose remote branch is gone. It keeps the checked-out branch,
   main branches, and any branch with commits that are on no remote, unless they were fully pushed before the prune

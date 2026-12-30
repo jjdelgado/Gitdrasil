@@ -477,6 +477,75 @@ public sealed class UiTests : IDisposable
     });
 
     [Fact]
+    public Task Clone_asks_where_to_and_lists_the_repository() => Ui(async () =>
+    {
+        _s.Clone("one");
+        _vm.RefreshCommand.Execute(null); await Idle();
+        var server = Path.GetFullPath(Path.Combine(_s.Work, "..", "server-one"));
+        var asked = new List<string>();
+        _vm.Confirm = (title, _, _) => { asked.Add(title); return Task.FromResult(true); };
+
+        T Part<T>(string name) where T : Control => _w.OwnedWindows.Single().GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+        void Ok() { Part<Button>("CloneOkButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
+        async Task Start() { await Task.Delay(700); Click(_w.FindControl<Button>("CloneButton")!); }
+        void DialogShot(string name)
+        {
+            if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is not { Length: > 0 } dir) return;
+            _w.OwnedWindows.Single().UpdateLayout();
+#pragma warning disable CS0618
+            _w.OwnedWindows.Single().CaptureRenderedFrame()?.Save(Path.Combine(dir, name + ".png"));
+#pragma warning restore CS0618
+        }
+
+        await Start();
+        Assert.Equal(_s.Work, Part<TextBox>("CloneFolderBox").Text); // the open folder, until another is chosen
+        Part<TextBox>("CloneUrlBox").Text = "https://github.com/o/one.git";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("one", Part<TextBox>("CloneNameBox").Text);
+        Ok();
+        Assert.Contains("not empty", Part<TextBlock>("CloneError").Text); // stays open, showing why
+        DialogShot("clone-error");
+        Part<TextBox>("CloneNameBox").Text = "two";
+        Dispatcher.UIThread.RunJobs();
+        Part<TextBox>("CloneUrlBox").Text = server; // a typed name is kept
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("two", Part<TextBox>("CloneNameBox").Text);
+        Assert.Equal("", Part<TextBlock>("CloneError").Text ?? "");
+        DialogShot("clone");
+        _vm.NameFilter = "nothing has this name"; // must not hide the new repository
+        Ok(); await Idle();
+        await Until(() => _vm.StatusText == "two: Cloned", "cloned: " + _vm.StatusText);
+        Assert.Equal(["one", "two"], Shown(_vm.Others));
+        Assert.Equal((RowState.Success, "Cloned"), (Row("two").State, Row("two").Message));
+        Assert.Empty(asked);
+        Shot("clone-done");
+
+        // Somewhere the open folder does not list: offers to open that folder.
+        var elsewhere = Path.GetFullPath(Path.Combine(_s.Work, "..", "elsewhere"));
+        await Start();
+        Part<TextBox>("CloneUrlBox").Text = server;
+        Part<TextBox>("CloneFolderBox").Text = elsewhere;
+        Dispatcher.UIThread.RunJobs();
+        Ok();
+        await Until(() => _vm.StatusText == "server-one: Cloned", "cloned elsewhere");
+        Assert.Equal([$"Open {elsewhere}?"], asked);
+        Assert.Equal(elsewhere, _vm.Folder);
+        Assert.Equal(["server-one"], Shown(_vm.Others));
+
+        // A failure is shown in full.
+        var shown = new List<string>();
+        _vm.ShowMessage = (title, text) => { shown.Add(title + "\n" + text); return Task.CompletedTask; };
+        await Start();
+        Part<TextBox>("CloneUrlBox").Text = server + "-missing";
+        Dispatcher.UIThread.RunJobs();
+        Ok();
+        await Until(() => shown.Count == 1, "failure shown");
+        Assert.StartsWith("server-one-missing was not cloned\nfatal:", shown[0]);
+        Assert.StartsWith("Clone server-one-missing: fatal:", _vm.StatusText);
+        Assert.True(_vm.CloneCommand.CanExecute(null));
+    });
+
+    [Fact]
     public Task Double_click_can_open_the_folder() => Ui(async () =>
     {
         _s.Clone("repo");

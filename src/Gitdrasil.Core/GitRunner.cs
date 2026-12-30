@@ -40,20 +40,21 @@ public sealed class GitRunner
 
     /// <param name="interactive">Whether the credential helper may show a sign-in window.</param>
     /// <param name="ct">Kills git. Only pass one to commands that do not write to the working tree.</param>
+    /// <param name="onError">Gets each line git writes to its error output, where progress goes, as it comes. Not on the caller's thread.</param>
     public async Task<GitResult> RunAsync(string dir, IEnumerable<string> args, bool interactive = false,
-        TimeSpan? timeout = null, CancellationToken ct = default, string input = "")
+        TimeSpan? timeout = null, CancellationToken ct = default, string input = "", Action<string>? onError = null)
     {
         var list = args.ToList();
         for (var attempt = 1; ; attempt++)
         {
-            var r = await RunOnceAsync(dir, list, interactive, timeout, ct, input).ConfigureAwait(false);
+            var r = await RunOnceAsync(dir, list, interactive, timeout, ct, input, onError).ConfigureAwait(false);
             if (!r.NeverStarted || attempt == 3) return r;
             await Task.Delay(100 * attempt, ct).ConfigureAwait(false);
         }
     }
 
     private async Task<GitResult> RunOnceAsync(string dir, List<string> args, bool interactive, TimeSpan? timeout,
-        CancellationToken ct, string input)
+        CancellationToken ct, string input, Action<string>? onError)
     {
         ct.ThrowIfCancellationRequested();
         if (Executable is not { } exe) return new GitResult(-1, "", "git was not found. Set its location in Preferences");
@@ -99,7 +100,7 @@ public sealed class GitRunner
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         if (timeout is { } t) cts.CancelAfter(t);
         var stdout = p.StandardOutput.ReadToEndAsync(cts.Token);
-        var stderr = p.StandardError.ReadToEndAsync(cts.Token);
+        var stderr = onError == null ? p.StandardError.ReadToEndAsync(cts.Token) : ReadLinesAsync(p.StandardError, onError, cts.Token);
         try
         {
             await Task.WhenAll(stdout, stderr, p.WaitForExitAsync(cts.Token)).ConfigureAwait(false);
@@ -111,5 +112,21 @@ public sealed class GitRunner
             ct.ThrowIfCancellationRequested();
             return new GitResult(-1, "", interactive ? GitResult.SignInTimeout : $"Timed out after {timeout!.Value.TotalMinutes:0.#} minutes");
         }
+    }
+
+    /// <summary>Reads everything, reporting each line. Progress lines end with a carriage return only.</summary>
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine, CancellationToken ct)
+    {
+        var (all, line, buffer) = (new StringBuilder(), new StringBuilder(), new char[1024]);
+        int n;
+        while ((n = await reader.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            all.Append(buffer, 0, n);
+            foreach (var c in new ArraySegment<char>(buffer, 0, n))
+                if (c is not ('\r' or '\n')) line.Append(c);
+                else if (line.Length > 0) { onLine(line.ToString()); line.Clear(); }
+        }
+        if (line.Length > 0) onLine(line.ToString());
+        return all.ToString();
     }
 }
