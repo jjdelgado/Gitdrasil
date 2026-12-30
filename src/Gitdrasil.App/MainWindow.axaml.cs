@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using Gitdrasil.Core;
 
 namespace Gitdrasil.App;
@@ -16,6 +17,7 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private DateTime _lastRefresh = DateTime.UtcNow;
+    private Window? _pickOwner; // the dialog that a folder picker belongs to
 
     public MainWindow() : this(MainViewModel.Create()) { }
 
@@ -29,6 +31,14 @@ public partial class MainWindow : Window
         vm.AskBranchName = AskBranchNameAsync;
         vm.Ask = AskAsync;
         vm.AskClone = AskCloneAsync;
+        vm.AskProject = q => new ProjectDialog(q, async dialog =>
+            {
+                _pickOwner = dialog;
+                try { return await vm.PickFolders("Folder with repositories, or one repository", true); } finally { _pickOwner = null; }
+            },
+            (owner, title, text, action) => ConfirmAsync(title, text, action, owner: owner)) { RequestedThemeVariant = ActualThemeVariant }.ShowDialog<ProjectAnswer?>(this);
+        vm.PickFolders = async (title, several) => [.. (await (_pickOwner ?? this).StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = several }))
+            .Select(f => f.TryGetLocalPath()).OfType<string>()];
         vm.ShowMessage = (title, text) => ConfirmAsync(title, text, "Close", null);
         vm.ScrollTo = r =>
         {
@@ -72,10 +82,32 @@ public partial class MainWindow : Window
         _ => ThemeVariant.Default,
     };
 
-    private async void OnBrowse(object? sender, RoutedEventArgs e)
+    /// <summary>The drop-down with the projects, and what can be done with the open one.</summary>
+    private void OnProjects(object? sender, RoutedEventArgs e)
     {
-        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder with your repositories" });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) await _vm.OpenFolderAsync(path);
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        // Names go in a TextBlock: in a plain header, _ marks a keyboard shortcut.
+        MenuItem Item(string text, string detail, System.Windows.Input.ICommand command, object? parameter = null) => new()
+        {
+            Command = command, CommandParameter = parameter,
+            Header = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 10,
+                Children = { new TextBlock { Text = text }, new TextBlock { Text = detail, Classes = { "muted" } } },
+            },
+        };
+        MenuItem Choice(MenuItem item, bool chosen) { item.ToggleType = MenuItemToggleType.Radio; item.IsChecked = chosen; return item; }
+
+        foreach (var p in _vm.Projects)
+            menu.Items.Add(Choice(Item(p.Name, $"{p.Folders.Count} folder{(p.Folders.Count == 1 ? "" : "s")}", _vm.OpenProjectCommand, p), p == _vm.Project));
+        if (_vm.Folder.Trim() is { Length: > 0 } folder)
+            menu.Items.Add(Choice(Item(MainViewModel.FolderName(folder), "not saved", new AsyncRelayCommand(() => _vm.OpenFolderAsync(folder))), _vm.Project == null));
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        if (_vm.Project is { } open) menu.Items.Add(Item($"Edit {open.Name}…", "", _vm.EditProjectCommand));
+        else if (_vm.OpenFolders.Count > 0) menu.Items.Add(Item("Save as project…", "", _vm.SaveAsProjectCommand));
+        menu.Items.Add(Item("New project…", "", _vm.NewProjectCommand));
+        menu.Items.Add(Item("Open folder…", "", _vm.ChooseFolderCommand));
+        menu.ShowAt((Control)sender!);
     }
 
     private async void OnBrowseGit(object? sender, RoutedEventArgs e)
@@ -236,11 +268,6 @@ public partial class MainWindow : Window
         if (sender is TextBox { DataContext: ConnectionViewModel { IsTyping: true } c } && c.Typed.Trim() != "") c.ApplyTyped();
     }
 
-    private void OnFolderKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && _vm.RefreshCommand.CanExecute(null)) _vm.RefreshCommand.Execute(null);
-    }
-
     /// <summary>The checkbox, chevron, star and branch label handle their own clicks.</summary>
     private static bool OnControl(RoutedEventArgs e, object? row) =>
         (e.Source as Visual)?.GetSelfAndVisualAncestors().TakeWhile(v => v != row).Any(v => v is Button) ?? false;
@@ -309,17 +336,26 @@ public partial class MainWindow : Window
         return await dialog.ShowDialog<string?>(this);
     }
 
-    private async Task<CloneRequest?> AskCloneAsync(string start)
+    private async Task<CloneRequest?> AskCloneAsync(IReadOnlyList<string> places)
     {
         var url = new TextBox { Name = "CloneUrlBox", PlaceholderText = "https://… or git@…" };
-        var folder = new TextBox { Name = "CloneFolderBox", Text = start, PlaceholderText = "Folder to clone into" };
+        var folder = new TextBox { Name = "CloneFolderBox", Text = places.FirstOrDefault() ?? "", PlaceholderText = "Folder to clone into" };
         var name = new TextBox { Name = "CloneNameBox", PlaceholderText = "Taken from the address" };
         var browse = new Button { Name = "CloneBrowseButton", Content = "Browse…", Margin = new Thickness(8, 0, 0, 0) };
         var where = new TextBlock { Name = "CloneTarget", TextWrapping = TextWrapping.Wrap, FontSize = 12, Classes = { "muted" } };
         var error = new TextBlock { Name = "CloneError", TextWrapping = TextWrapping.Wrap, [!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Danger") };
         var clone = new Button { Name = "CloneOkButton", Content = "Clone", IsDefault = true, Classes = { "accent" } };
         var no = new Button { Content = "Cancel", IsCancel = true };
+        var choose = new Button { Name = "ClonePlacesButton", Content = "▼", Margin = new Thickness(8, 0, 0, 0), IsVisible = places.Count > 1 };
+        ToolTip.SetTip(choose, "The project's folders");
+        choose.Click += (_, _) =>
+        {
+            var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+            foreach (var p in places) menu.Items.Add(new MenuItem { Header = new TextBlock { Text = p }, Command = new RelayCommand(() => folder.Text = p) });
+            menu.ShowAt(choose);
+        };
         DockPanel.SetDock(browse, Dock.Right);
+        DockPanel.SetDock(choose, Dock.Right);
         var dialog = new Window
         {
             Title = "Gitdrasil", Width = 560, SizeToContent = SizeToContent.Height, CanResize = false,
@@ -331,7 +367,7 @@ public partial class MainWindow : Window
                 {
                     new TextBlock { Text = "Clone a repository", FontSize = 16, FontWeight = FontWeight.SemiBold },
                     new TextBlock { Text = "Address", Margin = new Thickness(0, 6, 0, 0) }, url,
-                    new TextBlock { Text = "Into folder", Margin = new Thickness(0, 6, 0, 0) }, new DockPanel { Children = { browse, folder } },
+                    new TextBlock { Text = "Into folder", Margin = new Thickness(0, 6, 0, 0) }, new DockPanel { Children = { browse, choose, folder } },
                     new TextBlock { Text = "Name", Margin = new Thickness(0, 6, 0, 0) }, name,
                     where, error,
                     new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { no, clone } },
@@ -415,7 +451,7 @@ public partial class MainWindow : Window
         if (sender is Control { DataContext: RefViewModel r }) await r.Owner.ShowAsync(r);
     }
 
-    private async Task<bool> ConfirmAsync(string title, string text, string action, string? cancel = "Cancel")
+    private async Task<bool> ConfirmAsync(string title, string text, string action, string? cancel = "Cancel", Window? owner = null)
     {
         var yes = new Button { Content = action, IsDefault = true, Classes = { "accent" } };
         var no = new Button { Content = cancel, IsCancel = true, IsVisible = cancel != null };
@@ -436,6 +472,6 @@ public partial class MainWindow : Window
         };
         yes.Click += (_, _) => dialog.Close(true);
         no.Click += (_, _) => dialog.Close(false);
-        return await dialog.ShowDialog<bool>(this);
+        return await dialog.ShowDialog<bool>(owner ?? this);
     }
 }

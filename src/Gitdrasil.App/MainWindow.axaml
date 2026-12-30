@@ -5,6 +5,8 @@
         Title="Gitdrasil" Icon="/Assets/gitdrasil.ico" Width="1100" Height="780" MinWidth="900" MinHeight="420"
         Background="{DynamicResource Bg}">
   <Window.Styles>
+    <!-- The theme shrinks a pressed button by 2%. On one this wide, a click near its edge would then miss it. -->
+    <Style Selector="Button#ProjectButton:pressed"><Setter Property="RenderTransform" Value="none" /></Style>
     <Style Selector="Button.flat">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -170,15 +172,20 @@
   </Window.Resources>
 
   <DockPanel>
-    <!-- Folder, refresh, preferences -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto,Auto" Margin="16,12,16,8">
-      <TextBox x:Name="FolderBox" Text="{Binding Folder}" KeyDown="OnFolderKeyDown" IsEnabled="{Binding IsIdle}"
-               PlaceholderText="Folder with your repositories" />
-      <Button Grid.Column="1" Margin="8,0,0,0" Content="Browse…" Click="OnBrowse" IsEnabled="{Binding IsIdle}" />
-      <Button Grid.Column="2" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="F5" />
-      <Button x:Name="CloneButton" Grid.Column="3" Margin="8,0,0,0" Content="Clone…" Command="{Binding CloneCommand}"
+    <!-- Project, refresh, clone, preferences -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="16,12,16,8">
+      <Button x:Name="ProjectButton" Click="OnProjects" IsEnabled="{Binding IsIdle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+              Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" ToolTip.Tip="{Binding OpenTip}" AutomationProperties.Name="Project">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Right" Text="▼" FontSize="10" Classes="muted" VerticalAlignment="Center" Margin="8,0,0,0" />
+          <TextBlock DockPanel.Dock="Left" x:Name="ProjectName" Text="{Binding OpenName}" FontWeight="SemiBold" />
+          <TextBlock x:Name="ProjectDetail" Text="{Binding OpenDetail}" Classes="muted" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+      </Button>
+      <Button Grid.Column="1" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="F5" />
+      <Button x:Name="CloneButton" Grid.Column="2" Margin="8,0,0,0" Content="Clone…" Command="{Binding CloneCommand}"
               ToolTip.Tip="Clone a repository into a folder you choose" />
-      <Button Grid.Column="4" Margin="8,0,0,0" Content="Preferences">
+      <Button Grid.Column="3" Margin="8,0,0,0" Content="Preferences">
         <Button.Flyout>
           <Flyout Placement="BottomEdgeAlignedRight">
             <ScrollViewer MaxHeight="600"><StackPanel Width="330" Spacing="6" Margin="4,4,16,4">

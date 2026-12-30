@@ -5,9 +5,13 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 
 ## Use
 
-- Type or browse to a folder. Repositories up to 2 levels deep are listed (see Preferences).
-- *Clone…* takes an address (or a copied `git clone` command) and a target folder, the open one unless you choose another,
-  and then lists the repository. If the open folder does not cover the target, it offers to open that folder instead.
+- The drop-down at the top chooses what is listed. *Open folder…* lists the repositories in a folder, up to 2 levels deep
+  (see Preferences), or a single repository. A *project* is a named set of folders and repositories: create one with
+  *New project…*, or turn the open folder into one with *Save as project…*. Its dialog lists the repositories of each folder;
+  untick those to leave out. Repositories added to the folders later are included by themselves.
+- *Clone…* takes an address (or a copied `git clone` command) and a target folder, the open one or one of
+  the project's unless you choose another, and then lists the repository. If the target is somewhere else, it offers to add
+  the repository to the project, or to open that folder instead.
 - Star a repository to move it to Favourites.
 - Select with the checkboxes, a group's checkbox, Ctrl/Shift+click, or by searching and ticking the group's checkbox.
 - Search for a branch to list every repository that has it, local or on the remote (as of the last fetch). The repositories
@@ -57,6 +61,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   New, deleted and conflicted files, and files that are not UTF-8 text, are only staged or discarded as a whole.
 - A file deleted or renamed on one side of a merge cannot be opened in a merge tool: mark it as resolved to keep it, or remove it.
 - An unfinished rebase, cherry-pick or revert is shown, and its conflicts can be resolved, but it is continued or aborted in a console.
+- Deleting a project, or removing a folder from it, touches nothing on disk. Favourites belong to the repository, so they are
+  the same in every project. A project folder that is not there, such as one on a drive that is not connected, is reported and kept.
 - Merging always commits, with git's default message, even when the branch's `mergeOptions` setting says `--no-commit` or `--squash`.
 - A clone has no time limit. Cancel removes what was copied so far. Submodules are not cloned.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.
