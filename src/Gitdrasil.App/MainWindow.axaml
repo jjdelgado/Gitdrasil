@@ -185,77 +185,7 @@
       <Button Grid.Column="1" Margin="8,0,0,0" Content="Refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="F5" />
       <Button x:Name="CloneButton" Grid.Column="2" Margin="8,0,0,0" Content="Clone…" Command="{Binding CloneCommand}"
               ToolTip.Tip="Clone a repository into a folder you choose" />
-      <Button Grid.Column="3" Margin="8,0,0,0" Content="Preferences">
-        <Button.Flyout>
-          <Flyout Placement="BottomEdgeAlignedRight">
-            <ScrollViewer MaxHeight="600"><StackPanel Width="330" Spacing="6" Margin="4,4,16,4">
-              <TextBlock Text="Theme" />
-              <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" HorizontalAlignment="Stretch" />
-              <TextBlock Text="Double-click on a repository opens" Margin="0,6,0,0" />
-              <ComboBox ItemsSource="{Binding OpenTargets}" SelectedItem="{Binding Console}" HorizontalAlignment="Stretch" />
-              <TextBlock Text="Main branch names, first match wins" Margin="0,6,0,0" />
-              <TextBox Text="{Binding MainBranches}" />
-              <TextBlock Text="Show pull requests to (empty = off)" Margin="0,6,0,0" />
-              <TextBox x:Name="PrTargetsBox" Text="{Binding PullRequestTargets, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown" />
-              <TextBlock Text="Sign in as" Margin="0,6,0,0" FontWeight="SemiBold" />
-              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                         Text="Used by Gitdrasil only. Git decides: git's own default account, or it asks." />
-              <TextBlock Classes="muted" FontSize="12" IsVisible="{Binding !HasConnections}" Text="Refresh to list your repositories' connections." />
-              <ItemsControl x:Name="AccountsList" ItemsSource="{Binding Connections}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ConnectionViewModel">
-                    <StackPanel Margin="0,4,0,0" Spacing="2">
-                      <TextBlock Text="{Binding Title}" FontSize="12.5" />
-                      <ComboBox x:Name="AccountChoice" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}"
-                                HorizontalAlignment="Stretch" />
-                      <TextBox x:Name="AccountBox" Text="{Binding Typed}" IsVisible="{Binding IsTyping}" KeyDown="OnAccountKeyDown"
-                               LostFocus="OnAccountLostFocus" PlaceholderText="User name or email, then Enter" />
-                      <TextBlock Text="{Binding Error}" Foreground="{DynamicResource Danger}" FontSize="12"
-                                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Text="Git location" Margin="0,6,0,0" />
-              <TextBox x:Name="GitPathBox" Text="{Binding GitPath, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
-                       PlaceholderText="Detect automatically" />
-              <TextBlock Text="{Binding GitInfo}" Classes="muted" Classes.failed="{Binding IsGitMissing}" FontSize="12" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Browse…" Click="OnBrowseGit" />
-                <Button Content="Detect" Click="OnDetectGit" />
-              </StackPanel>
-              <TextBlock Text="Editor (empty = VS Code when found)" Margin="0,6,0,0" />
-              <TextBox x:Name="EditorBox" Text="{Binding Editor, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
-                       PlaceholderText="Detect automatically" />
-              <TextBlock Text="{Binding EditorInfo}" Classes="muted" Classes.failed="{Binding IsEditorMissing}" FontSize="12" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Browse…" Click="OnBrowseEditor" />
-                <Button Content="Detect" Click="OnDetectEditor" />
-              </StackPanel>
-              <TextBlock Text="Merge tool, for conflicts" Margin="0,6,0,0" />
-              <TextBox x:Name="MergeToolBox" Text="{Binding MergeTool, UpdateSourceTrigger=LostFocus}" KeyDown="OnPreferenceKeyDown"
-                       PlaceholderText="Detect automatically" />
-              <TextBlock x:Name="MergeToolInfo" Text="{Binding MergeToolInfo}" Classes="muted" Classes.failed="{Binding IsMergeToolWrong}" FontSize="12" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Browse…" Click="OnBrowseMergeTool" />
-                <Button Content="Detect" Click="OnDetectMergeTool" />
-              </StackPanel>
-              <TextBlock Text="Updates" Margin="0,6,0,0" FontWeight="SemiBold" />
-              <ComboBox x:Name="UpdateMode" ItemsSource="{Binding Updates.Modes}" SelectedItem="{Binding Updates.Mode}" HorizontalAlignment="Stretch"
-                        IsEnabled="{Binding Updates.CanUpdate}" />
-              <CheckBox Content="Include betas and release candidates" IsChecked="{Binding Updates.IncludePrereleases}" IsEnabled="{Binding Updates.CanUpdate}" />
-              <DockPanel>
-                <Button DockPanel.Dock="Right" x:Name="CheckUpdatesButton" Content="Check now" Command="{Binding Updates.CheckNowCommand}" Margin="8,0,0,0" VerticalAlignment="Top" />
-                <TextBlock Text="{Binding Updates.Status}" Classes="muted" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
-              </DockPanel>
-              <TextBlock Text="Folder levels to search (applies on Refresh)" Margin="0,6,0,0" />
-              <NumericUpDown Value="{Binding ScanDepth}" Minimum="1" Maximum="6" FormatString="0" />
-              <TextBlock Text="Repositories processed at once" Margin="0,6,0,0" />
-              <NumericUpDown Value="{Binding Parallel}" Minimum="1" Maximum="16" FormatString="0" />
-            </StackPanel></ScrollViewer>
-          </Flyout>
-        </Button.Flyout>
-      </Button>
+      <Button Grid.Column="3" Margin="8,0,0,0" Content="Preferences" Click="OnPreferences" />
     </Grid>
 
     <!-- Search and actions -->

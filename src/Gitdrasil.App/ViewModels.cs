@@ -364,7 +364,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
     [NotifyCanExecuteChangedFor(nameof(FetchCommand), nameof(PullCommand), nameof(PurgeCommand), nameof(UpdateMainCommand), nameof(RefreshCommand), nameof(NewBranchCommand), nameof(CloneCommand),
-        nameof(OpenProjectCommand), nameof(ChooseFolderCommand), nameof(NewProjectCommand), nameof(SaveAsProjectCommand), nameof(EditProjectCommand))]
+        nameof(OpenProjectCommand), nameof(ChooseFolderCommand), nameof(NewProjectCommand), nameof(SaveAsProjectCommand), nameof(EditProjectCommand), nameof(EditListedProjectCommand))]
     private bool _isBusy;
 
     public bool IsIdle => !IsBusy;
@@ -622,8 +622,26 @@ public partial class MainViewModel : ObservableObject
     public decimal? ScanDepth
     {
         get => Settings.ScanDepth;
-        set { Settings.ScanDepth = (int)Math.Clamp(value ?? 2, 1, 6); Save(); }
+        set
+        {
+            if (value is not { } v) return; // being typed
+            var depth = (int)Math.Clamp(v, 1, 6);
+            if (depth == Settings.ScanDepth) return;
+            Settings.ScanDepth = depth;
+            Save();
+            _ = RefreshSoonAsync(depth);
+        }
     }
+
+    /// <summary>Once the number stays the same for a moment, and whatever is running has finished.</summary>
+    private async Task RefreshSoonAsync(int depth)
+    {
+        await Task.Delay(500);
+        while (IsBusy) await Task.Delay(100);
+        if (depth == Settings.ScanDepth && depth != _scannedDepth) await RefreshAsync();
+    }
+
+    private int _scannedDepth;
 
     public decimal? Parallel
     {
@@ -658,7 +676,8 @@ public partial class MainViewModel : ObservableObject
         StatusText = "Looking for repositories…";
         try
         {
-            var (paths, missing) = await Task.Run(() => Gitdrasil.Core.Project.Scan(folders, leftOut, Settings.ScanDepth));
+            var depth = _scannedDepth = Settings.ScanDepth;
+            var (paths, missing) = await Task.Run(() => Gitdrasil.Core.Project.Scan(folders, leftOut, depth));
             if (missing.Count > 0) _notFound = "Folder not found: " + string.Join(", ", missing);
             else if (Project == null && Settings.Folder != folders[0]) { Settings.Folder = folders[0]; Save(); }
             var known = _all.ToDictionary(r => r.Path, PathComparer);
