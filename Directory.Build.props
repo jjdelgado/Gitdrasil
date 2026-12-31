@@ -7,10 +7,10 @@
     <AvaloniaVersion>12.2.0</AvaloniaVersion>
   </PropertyGroup>
 
-  <!-- Release line. Each merge to main releases the next patch, v0.1.0, v0.1.1, ... (see build/version.sh).
-       Change it to 0.2 or 1.0 to start a new line; 0.x releases are marked as pre-releases. -->
+  <!-- Release line. Each merge to main releases the next patch, v1.0.0, v1.0.1, ... (see build/version.sh).
+       Change it to 1.1 or 2.0 to start a new line; 0.x releases are marked as pre-releases. -->
   <PropertyGroup>
-    <GitdrasilRelease>0.1</GitdrasilRelease>
+    <GitdrasilRelease>1.0</GitdrasilRelease>
     <!-- Local builds; CI passes -p:Version and -p:FileVersion. -->
     <Version>$(GitdrasilRelease).0-dev</Version>
     <Product>Gitdrasil</Product>

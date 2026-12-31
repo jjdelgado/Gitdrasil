@@ -106,7 +106,11 @@ public sealed class UiTests : IDisposable
     {
         _w.UpdateLayout();
         var p = c.TranslatePoint(new Point(Math.Min(8, c.Bounds.Width / 2), c.Bounds.Height / 2), _w)!.Value;
-        _w.MouseMove(p, mods); // as a real mouse does: it closes a tooltip that would otherwise catch the click
+        // As a real mouse does, leave the last place first: its tooltip would catch the click if it covers the target.
+        _w.MouseMove(new Point(1, 1), mods);
+        Dispatcher.UIThread.RunJobs();
+        _w.UpdateLayout();
+        _w.MouseMove(p, mods);
         for (var i = 0; i < times; i++)
         {
             _w.MouseDown(p, MouseButton.Left, mods);
@@ -1384,14 +1388,17 @@ public sealed class UiTests : IDisposable
         Shot("branch-menu");
         Assert.All(menu, m => Assert.True(m.IsEffectivelyEnabled));
         menu[1].Command!.Execute(menu[1].CommandParameter);
+        Branch("feature/a").ContextMenu!.Close(); // as clicking the item does; an open menu swallows the next click
         await Until(() => _w.OwnedWindows.Count == 1, "asks before merging");
         _w.OwnedWindows.Single().Close(true);
         await Until(() => r.Message == "Merged feature/a into master", "merged");
         Assert.True(File.Exists(Path.Combine(d, "a.txt")));
 
         Click(Find<Button>(b => b.Name == "RemoteToggle" && b.DataContext == r).Single()); // remote branches start closed
+        await Until(() => Find<Border>(b => b.DataContext is BranchViewModel { Name: "origin/feature/remote-only" }).Any(), "remote branches shown");
         menu = OpenMenu("origin/feature/remote-only");
         menu[0].Command!.Execute(menu[0].CommandParameter);
+        Branch("origin/feature/remote-only").ContextMenu!.Close();
         await Until(() => r.BranchName == "feature/remote-only", "checked out");
 
         // On a hosting service, the menu opens the branch's page where it is pushed.
