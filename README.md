@@ -9,6 +9,9 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
   (see Preferences), or a single repository. A *project* is a named set of folders and repositories: create one with
   *New project…*, or turn the open folder into one with *Save as project…*. Its dialog lists the repositories of each folder;
   untick those to leave out. Repositories added to the folders later are included by themselves.
+- A project can have a rule for commit messages: a regular expression that the first line has to start with, where `{branch}`
+  is the branch name without its prefix. With `{branch}: .+`, messages on `feature/ABC-12` start with `ABC-12: `. The commit box
+  says when a message does not follow the rule and can fill in the start, and committing it anyway asks first.
 - *Clone…* takes an address (or a copied `git clone` command) and a target folder, the open one or one of
   the project's unless you choose another, and then lists the repository. If the target is somewhere else, it offers to add
   the repository to the project, or to open that folder instead.
@@ -63,6 +66,7 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - An unfinished rebase, cherry-pick or revert is shown, and its conflicts can be resolved, but it is continued or aborted in a console.
 - Deleting a project, or removing a folder from it, touches nothing on disk. Favourites belong to the repository, so they are
   the same in every project. A project folder that is not there, such as one on a drive that is not connected, is reported and kept.
+- The commit message rule leaves merges alone. One that uses `{branch}` does not apply when no branch is checked out.
 - Merging always commits, with git's default message, even when the branch's `mergeOptions` setting says `--no-commit` or `--squash`.
 - A clone has no time limit. Cancel removes what was copied so far. Submodules are not cloned.
 - Pull is fetch + fast-forward only. A diverged branch is marked failed and left as it was.

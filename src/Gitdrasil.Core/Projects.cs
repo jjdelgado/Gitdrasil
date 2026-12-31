@@ -11,6 +11,9 @@ public sealed class Project
     /// <summary>Repositories in those folders that are not part of the project.</summary>
     public List<string> LeftOut { get; set; } = [];
 
+    /// <summary>Pattern for commit messages, see <see cref="Core.CommitRule"/>. Empty means no rule.</summary>
+    public string CommitRule { get; set; } = "";
+
     public static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 

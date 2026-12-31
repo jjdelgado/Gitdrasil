@@ -47,6 +47,7 @@ public partial class WorkingTreeViewModel
         ConflictCount = Unstaged.Count(f => f.IsConflict);
         Pending = pending;
         if (!CanAmend) Amend = false;
+        RuleChanged(); // merges are not checked
         OnPropertyChanged(nameof(IsConflictShown)); // the file shown may have been resolved meanwhile
         OnPropertyChanged(nameof(CanMergeShown));
         FinishMergeCommand.NotifyCanExecuteChanged();

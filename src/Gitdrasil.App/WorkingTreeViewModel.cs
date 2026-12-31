@@ -107,7 +107,11 @@ public partial class WorkingTreeViewModel : ObservableObject
     public string CommitLabel => Amend ? "Amend" : "Commit";
     public string CommitTip => ConflictCount > 0 ? "Resolve the conflicts first" : Amend ? "Replace the last commit with this message and the staged files" : "Commit the staged files";
 
-    partial void OnAmendChanged(bool value) => _ = AmendChangedAsync(value);
+    partial void OnAmendChanged(bool value)
+    {
+        RuleChanged();
+        _ = AmendChangedAsync(value);
+    }
 
     private static string Names(IReadOnlyList<string> branches) =>
         branches.Count <= 2 ? string.Join(" and ", branches) : $"{branches[0]}, {branches[1]} and {branches.Count - 2} more";
@@ -332,6 +336,7 @@ public partial class WorkingTreeViewModel : ObservableObject
     {
         var message = Message;
         var amend = Amend;
+        if (!await CheckRuleAsync()) return;
         if (amend && _last is { IsPushed: true } && !await Row.Main.Confirm("Amend a pushed commit?",
                 $"{Names(_last.PushedTo)} already has the last commit. Amending replaces it here only: the remote keeps "
                 + "the old one, and pushing the new one would need a force push.", "Amend")) return;

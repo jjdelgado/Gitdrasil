@@ -575,6 +575,12 @@
                                               ToolTip.Tip="Change the last commit's message, and add the staged files to it" />
                                   </StackPanel>
                                   <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+                                    <WrapPanel IsVisible="{Binding HasRuleHint}" Margin="0,4,0,0">
+                                      <TextBlock x:Name="RuleHint" Text="{Binding RuleHint}" FontSize="12.5" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                 Classes.muted="{Binding IsRuleHintQuiet}" Classes.skipped="{Binding !IsRuleHintQuiet}" />
+                                      <Button x:Name="FillRuleButton" Content="{Binding FillRuleLabel}" Command="{Binding FillRuleStartCommand}" Click="OnFillRule"
+                                              IsVisible="{Binding CanFillRuleStart}" FontSize="12" Padding="6,1" />
+                                    </WrapPanel>
                                     <TextBlock x:Name="AmendWarning" Text="{Binding AmendWarning}" Foreground="{DynamicResource Warn}"
                                                FontSize="12.5" TextWrapping="Wrap" Margin="0,4,0,0"
                                                IsVisible="{Binding AmendWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
