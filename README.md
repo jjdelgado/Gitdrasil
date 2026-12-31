@@ -115,8 +115,13 @@ Settings are in `%APPDATA%/Gitdrasil/settings.json` (`~/.config/Gitdrasil` on Li
 
 Download from [Releases](https://github.com/jjdelgado/Gitdrasil/releases):
 
+> [!WARNING]
+> **Windows warns when you run Gitdrasil for the first time**, because the builds are not code-signed yet.
+> When *Windows protected your PC* appears, choose *More info → Run anyway*. If Smart App Control is on (Windows 11),
+> it may block the app without offering that choice. Download only from this project's releases page; each release has a
+> `SHA256SUMS.txt` to compare with `Get-FileHash <file>` in PowerShell.
+
 - Windows: `…-win-x64-setup.exe` (installs for your user, no admin rights), or the portable zip.
-  The builds are not code-signed yet, so SmartScreen warns on first run: *More info → Run anyway*.
 - Linux: `sudo apt install ./gitdrasil_…_amd64.deb`, or unpack the tarball and run `Gitdrasil`.
 
 ## Updates
@@ -134,18 +139,17 @@ portable zip, the Linux packages and local builds only tell you a new version ex
 
 ## Versions
 
-Each pull request merged into `main` is released as the next patch: `v0.1.0`, `v0.1.1`, … The release line is
-`GitdrasilRelease` in [Directory.Build.props](Directory.Build.props); set it to `0.2` or `1.0` to start a new one.
-While on 0.x, releases are marked as pre-releases on GitHub.
+Each pull request merged into `main` is released as the next patch: `v1.0.0`, `v1.0.1`, … The release line is
+`GitdrasilRelease` in [Directory.Build.props](Directory.Build.props); set it to `1.1` or `2.0` to start a new one.
 
-Betas and release candidates are made by hand, from any branch, for the next release: `0.1.5-beta.1`,
-`0.1.5-rc.1`, `0.1.5-rc.2`, … They sort before `0.1.5` itself.
+Betas and release candidates are made by hand, from any branch, for the next release: `1.0.5-beta.1`,
+`1.0.5-rc.1`, `1.0.5-rc.2`, … They sort before `1.0.5` itself.
 
 ## Build
 
     dotnet test
-    ./build/package-windows.ps1 -Version 0.1.0-dev -FileVersion 0.1.0.0   # needs Inno Setup 6, or add -NoInstaller
-    ./build/package-linux.sh 0.1.0-dev 0.1.0.0                             # on Linux, needs dpkg-deb
+    ./build/package-windows.ps1 -Version 1.0.0-dev -FileVersion 1.0.0.0   # needs Inno Setup 6, or add -NoInstaller
+    ./build/package-linux.sh 1.0.0-dev 1.0.0.0                             # on Linux, needs dpkg-deb
 
 Packages land in `dist/`.
 
@@ -154,6 +158,7 @@ Packages land in `dist/`.
 - **CI** ([ci.yml](.github/workflows/ci.yml)): builds and tests on Windows and Linux for every pull request.
   Protect `main` by requiring *Test (windows-latest)* and *Test (ubuntu-latest)*.
 - **Release** ([release.yml](.github/workflows/release.yml)): when a pull request is merged into `main`, runs the
-  tests, builds the Windows installer and Linux packages, tags the merge commit `v0.1.N` and publishes the release.
+  tests, builds the Windows installer and Linux packages, tags the merge commit `v1.0.N` and publishes the release.
+  Its page starts with [release-notes.md](build/release-notes.md), followed by the list of changes.
   For a beta or release candidate, open *Actions → Release → Run workflow*, pick the branch and `beta` or `rc`: it
   is tagged and published as a pre-release. Pick `none` for packages kept only as artifacts of that run (90 days).

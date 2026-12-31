@@ -1,6 +1,6 @@
 name: Release
 
-# Merged into main (the only way onto main once it is protected): test, package, tag v0.1.N and publish it.
+# Merged into main (the only way onto main once it is protected): test, package, tag v1.0.N and publish it.
 # By hand (Actions → Release → Run workflow, on any branch): a beta or release candidate, published as a
 # pre-release, or "none" for packages kept as workflow artifacts only. Nothing but main is released automatically.
 on:
@@ -95,6 +95,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7 # for build/release-notes.md; first, because it empties the folder
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -108,7 +109,8 @@ jobs:
           PREVIOUS: ${{ needs.version.outputs.previous-release }}
         run: |
           (cd dist && sha256sum * > SHA256SUMS.txt)
-          flags=(--generate-notes)
+          # The fixed text (warning, downloads) comes first, then the list of changes.
+          flags=(--notes-file build/release-notes.md --generate-notes)
           # Notes list what changed since the last release, not since the last rc or beta.
           [ -n "$PREVIOUS" ] && flags+=(--notes-start-tag "$PREVIOUS")
           [ "$PRERELEASE" = true ] && flags+=(--prerelease) || flags+=(--latest)
