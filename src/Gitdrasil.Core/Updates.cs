@@ -64,7 +64,8 @@ public enum InstallKind { Installer, Portable, Linux, Development }
 public sealed class Updater(HttpClient http, string downloadFolder)
 {
     public const string Repository = "jjdelgado/Gitdrasil";
-    private static readonly string DownloadPrefix = $"https://github.com/{Repository}/releases/download/";
+    public const string WebPage = $"https://github.com/{Repository}";
+    private static readonly string DownloadPrefix = $"{WebPage}/releases/download/";
 
     public static HttpClient CreateHttpClient()
     {

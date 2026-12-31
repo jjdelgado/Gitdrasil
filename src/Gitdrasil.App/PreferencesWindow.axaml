@@ -1,0 +1,146 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Gitdrasil.App"
+        x:Class="Gitdrasil.App.PreferencesWindow" x:DataType="vm:MainViewModel"
+        Title="Preferences" Icon="/Assets/gitdrasil.ico" Width="680" Height="480" MinWidth="520" MinHeight="320"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" CanMinimize="False" Background="{DynamicResource Card}">
+  <Window.Styles>
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" /><Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="MinHeight" Value="34" /><Setter Property="Padding" Value="14,0" /><Setter Property="Width" Value="160" />
+    </Style>
+    <Style Selector="TabItem > ScrollViewer > StackPanel"><Setter Property="Margin" Value="20,8,24,20" /><Setter Property="Spacing" Value="6" /></Style>
+    <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="17" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,0,0,4" /></Style>
+    <Style Selector="TextBlock.next"><Setter Property="Margin" Value="0,8,0,0" /></Style>
+    <Style Selector="TextBlock.note"><Setter Property="FontSize" Value="12" /><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="TextBlock.failed"><Setter Property="Foreground" Value="{DynamicResource Danger}" /></Style>
+    <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /></Style>
+    <Style Selector="NumericUpDown"><Setter Property="Width" Value="140" /><Setter Property="HorizontalAlignment" Value="Left" /></Style>
+  </Window.Styles>
+
+  <TabControl x:Name="Sections" TabStripPlacement="Left" Padding="0" Margin="0,8,0,0">
+    <TabItem Header="General">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="General" />
+        <TextBlock Text="Theme" />
+        <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" />
+        <TextBlock Classes="next" Text="Double-click on a repository opens" />
+        <ComboBox ItemsSource="{Binding OpenTargets}" SelectedItem="{Binding Console}" />
+        <TextBlock Classes="next" Text="Folder levels to search for repositories" />
+        <NumericUpDown x:Name="ScanDepthBox" Value="{Binding ScanDepth}" Minimum="1" Maximum="6" FormatString="0" />
+        <TextBlock Classes="note" Text="The list is refreshed when you change this." />
+        <TextBlock Classes="next" Text="Repositories processed at once" />
+        <NumericUpDown Value="{Binding Parallel}" Minimum="1" Maximum="16" FormatString="0" />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Projects">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="Projects" />
+        <TextBlock Classes="note" Text="A project is a named set of folders and repositories, with its own rule for commit messages." />
+        <ItemsControl x:Name="ProjectList" ItemsSource="{Binding ProjectItems}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ProjectItem">
+              <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,6,0,0">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Classes="note" Text="{Binding Detail}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Classes="note" Text="open" IsVisible="{Binding IsOpen}" VerticalAlignment="Center" Margin="10,0" />
+                  <Button Grid.Column="2" Content="Edit…" AutomationProperties.Name="{Binding Name, StringFormat='Edit {0}'}"
+                          Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).EditListedProjectCommand}" CommandParameter="{Binding Project}" />
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="note" Text="There are no projects yet." IsVisible="{Binding !HasProjects}" />
+        <Button x:Name="NewProjectButton" Content="New project…" Command="{Binding NewProjectCommand}" Margin="0,8,0,0" />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Git">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="Git" />
+        <TextBlock Text="Git location" />
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Browse…" Click="OnBrowseGit" Margin="8,0,0,0" />
+          <TextBox x:Name="GitPathBox" Text="{Binding GitPath, UpdateSourceTrigger=LostFocus}" PlaceholderText="Detect automatically" />
+        </DockPanel>
+        <TextBlock Classes="note" Classes.failed="{Binding IsGitMissing}" Text="{Binding GitInfo}" />
+        <TextBlock Classes="next" Text="Main branch names, first match wins" />
+        <TextBox Text="{Binding MainBranches}" />
+        <TextBlock Classes="next" Text="Show pull requests to" />
+        <TextBox x:Name="PrTargetsBox" Text="{Binding PullRequestTargets, UpdateSourceTrigger=LostFocus}" />
+        <TextBlock Classes="note" Text="Names of target branches. Empty turns the check off." />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Accounts">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="Sign in as" />
+        <TextBlock Classes="note" Text="Used by Gitdrasil only. Git decides: git's own default account, or it asks." />
+        <TextBlock Classes="note" IsVisible="{Binding !HasConnections}" Text="Refresh to list your repositories' connections." />
+        <ItemsControl x:Name="AccountsList" ItemsSource="{Binding Connections}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ConnectionViewModel">
+              <StackPanel Margin="0,8,0,0" Spacing="4">
+                <TextBlock Text="{Binding Title}" />
+                <ComboBox x:Name="AccountChoice" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" />
+                <TextBox x:Name="AccountBox" Text="{Binding Typed}" IsVisible="{Binding IsTyping}" KeyDown="OnAccountKeyDown"
+                         LostFocus="OnAccountLostFocus" PlaceholderText="User name or email, then Enter" />
+                <TextBlock Classes="note failed" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Editor and tools">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="Editor and tools" />
+        <TextBlock Text="Editor" />
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Browse…" Click="OnBrowseEditor" Margin="8,0,0,0" />
+          <TextBox x:Name="EditorBox" Text="{Binding Editor, UpdateSourceTrigger=LostFocus}" PlaceholderText="Detect automatically" />
+        </DockPanel>
+        <TextBlock Classes="note" Classes.failed="{Binding IsEditorMissing}" Text="{Binding EditorInfo}" />
+        <TextBlock Classes="next" Text="Merge tool, for conflicts" />
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Browse…" Click="OnBrowseMergeTool" Margin="8,0,0,0" />
+          <TextBox x:Name="MergeToolBox" Text="{Binding MergeTool, UpdateSourceTrigger=LostFocus}" PlaceholderText="Detect automatically" />
+        </DockPanel>
+        <TextBlock x:Name="MergeToolInfo" Classes="note" Classes.failed="{Binding IsMergeToolWrong}" Text="{Binding MergeToolInfo}" />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Updates">
+      <ScrollViewer><StackPanel>
+        <TextBlock Classes="title" Text="Updates" />
+        <TextBlock Text="When there is a new version" />
+        <ComboBox x:Name="UpdateMode" ItemsSource="{Binding Updates.Modes}" SelectedItem="{Binding Updates.Mode}" IsEnabled="{Binding Updates.CanUpdate}" />
+        <CheckBox Content="Include betas and release candidates" IsChecked="{Binding Updates.IncludePrereleases}" IsEnabled="{Binding Updates.CanUpdate}" />
+        <Button x:Name="CheckUpdatesButton" Content="Check now" Command="{Binding Updates.CheckNowCommand}" Margin="0,6,0,0" />
+        <TextBlock Classes="note" Text="{Binding Updates.Status}" />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="About">
+      <ScrollViewer><StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="14">
+          <Image Source="/Assets/gitdrasil.png" Width="56" Height="56" />
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Classes="title" Text="Gitdrasil" Margin="0" />
+            <TextBlock x:Name="VersionText" Classes="note" FontSize="13" />
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Classes="next" Text="Manage many git repositories at once." TextWrapping="Wrap" />
+        <TextBlock Text="Source code, releases and issues:" TextWrapping="Wrap" />
+        <HyperlinkButton x:Name="GitHubLink" Click="OnGitHub" Padding="0" Foreground="{DynamicResource AzureFill}" />
+        <TextBlock Classes="next note" Text="Open source, under the Apache License 2.0." />
+      </StackPanel></ScrollViewer>
+    </TabItem>
+  </TabControl>
+</Window>

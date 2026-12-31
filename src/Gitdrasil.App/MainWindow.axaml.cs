@@ -18,6 +18,8 @@ public partial class MainWindow : Window
     private readonly MainViewModel _vm;
     private DateTime _lastRefresh = DateTime.UtcNow;
     private Window? _pickOwner; // the dialog that a folder picker belongs to
+    private PreferencesWindow? _preferences;
+    private int _section; // of the preferences, shown last
 
     public MainWindow() : this(MainViewModel.Create()) { }
 
@@ -31,12 +33,12 @@ public partial class MainWindow : Window
         vm.AskBranchName = AskBranchNameAsync;
         vm.Ask = AskAsync;
         vm.AskClone = AskCloneAsync;
-        vm.AskProject = q => new ProjectDialog(q, async dialog =>
+        vm.AskProject = q => ShowFromAsync(owner => new ProjectDialog(q, async dialog =>
             {
                 _pickOwner = dialog;
                 try { return await vm.PickFolders("Folder with repositories, or one repository", true); } finally { _pickOwner = null; }
             },
-            (owner, title, text, action) => ConfirmAsync(title, text, action, owner: owner)) { RequestedThemeVariant = ActualThemeVariant }.ShowDialog<ProjectAnswer?>(this);
+            (dialog, title, text, action) => ConfirmAsync(title, text, action, owner: dialog)) { RequestedThemeVariant = ActualThemeVariant }.ShowDialog<ProjectAnswer?>(owner));
         vm.PickFolders = async (title, several) => [.. (await (_pickOwner ?? this).StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = several }))
             .Select(f => f.TryGetLocalPath()).OfType<string>()];
         vm.ShowMessage = (title, text) => ConfirmAsync(title, text, "Close", null);
@@ -75,12 +77,34 @@ public partial class MainWindow : Window
         (typeof(MainWindow).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .FirstOrDefault() as System.Reflection.AssemblyInformationalVersionAttribute)?.InformationalVersion.Split('+')[0] ?? "";
 
-    private void ApplyTheme(string theme) => RequestedThemeVariant = theme switch
+    private void ApplyTheme(string theme)
     {
-        "Light" => ThemeVariant.Light,
-        "Dark" => ThemeVariant.Dark,
-        _ => ThemeVariant.Default,
-    };
+        RequestedThemeVariant = theme switch
+        {
+            "Light" => ThemeVariant.Light,
+            "Dark" => ThemeVariant.Dark,
+            _ => ThemeVariant.Default,
+        };
+        _preferences?.RequestedThemeVariant = RequestedThemeVariant;
+    }
+
+    /// <summary>One window, on the section it was closed with.</summary>
+    private void OnPreferences(object? sender, RoutedEventArgs e)
+    {
+        if (_preferences != null) { _preferences.Activate(); return; }
+        _preferences = new PreferencesWindow(_vm) { RequestedThemeVariant = RequestedThemeVariant };
+        _preferences.Sections.SelectedIndex = _section;
+        _preferences.Closed += (_, _) => { _section = _preferences.Sections.SelectedIndex; _preferences = null; };
+        _preferences.Show(this);
+    }
+
+    /// <summary>Shows a dialog that can also be asked for in the preferences. This window then waits for it too.</summary>
+    private async Task<T> ShowFromAsync<T>(Func<Window, Task<T>> show)
+    {
+        if (_preferences is not { IsActive: true } owner) return await show(this);
+        IsEnabled = false;
+        try { return await show(owner); } finally { IsEnabled = true; }
+    }
 
     /// <summary>The drop-down with the projects, and what can be done with the open one.</summary>
     private void OnProjects(object? sender, RoutedEventArgs e)
@@ -109,30 +133,6 @@ public partial class MainWindow : Window
         menu.Items.Add(Item("Open folder…", "", _vm.ChooseFolderCommand));
         menu.ShowAt((Control)sender!);
     }
-
-    private async void OnBrowseGit(object? sender, RoutedEventArgs e)
-    {
-        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Folder where git is installed" });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) _vm.GitPath = path;
-    }
-
-    private void OnDetectGit(object? sender, RoutedEventArgs e) => _vm.GitPath = "";
-
-    private async void OnBrowseEditor(object? sender, RoutedEventArgs e)
-    {
-        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Editor program" });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) _vm.Editor = path;
-    }
-
-    private void OnDetectEditor(object? sender, RoutedEventArgs e) => _vm.Editor = "";
-
-    private async void OnBrowseMergeTool(object? sender, RoutedEventArgs e)
-    {
-        var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Merge tool program" });
-        if (picked.FirstOrDefault()?.TryGetLocalPath() is { } path) _vm.MergeTool = path;
-    }
-
-    private void OnDetectMergeTool(object? sender, RoutedEventArgs e) => _vm.MergeTool = "";
 
     /// <summary>Double-click moves a file between the staged and unstaged lists.</summary>
     private async void OnFileDoubleTapped(object? sender, TappedEventArgs e)
@@ -252,28 +252,6 @@ public partial class MainWindow : Window
         var box = (sender as Visual)?.GetVisualAncestors().OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>()).FirstOrDefault(b => b.Name == "CommitMessage");
         box?.Focus();
         Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (box != null) box.CaretIndex = box.Text?.Length ?? 0; }); // once the text is there
-    }
-
-    /// <summary>These preferences apply on Enter or when leaving the box, not on every key.</summary>
-    private void OnPreferenceKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter || sender is not TextBox box) return;
-        if (box.Name == "GitPathBox") _vm.GitPath = box.Text ?? "";
-        else if (box.Name == "EditorBox") _vm.Editor = box.Text ?? "";
-        else if (box.Name == "MergeToolBox") _vm.MergeTool = box.Text ?? "";
-        else _vm.PullRequestTargets = box.Text ?? "";
-    }
-
-    private void OnAccountKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (sender is not TextBox { DataContext: ConnectionViewModel c } box) return;
-        if (e.Key == Key.Enter) { c.Typed = box.Text ?? ""; c.ApplyTyped(); e.Handled = true; }
-        else if (e.Key == Key.Escape) { c.CancelTyping(); e.Handled = true; }
-    }
-
-    private void OnAccountLostFocus(object? sender, RoutedEventArgs e)
-    {
-        if (sender is TextBox { DataContext: ConnectionViewModel { IsTyping: true } c } && c.Typed.Trim() != "") c.ApplyTyped();
     }
 
     /// <summary>The checkbox, chevron, star and branch label handle their own clicks.</summary>

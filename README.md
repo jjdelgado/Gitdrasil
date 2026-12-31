@@ -20,6 +20,8 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Search for a branch to list every repository that has it, local or on the remote (as of the last fetch). The repositories
   on it come first; the others say which branch they have. Click a branch label to search for that branch, again to stop.
 - Fetch / Pull / Update master act on the selection, or on everything listed when nothing is selected.
+- Preferences is a window of its own, with sections, that can stay open. Changes apply straight away. Its Projects section
+  edits any project without opening it.
 - Double-click a row for a console, or for its folder: choose in Preferences. Right-click offers both.
 - New branch creates a branch in the selected repositories, from each one's current commit.
 - `PR #12 → develop` marks a repository whose current branch has an open pull request; click to open it. `2 other PRs` are
@@ -79,7 +81,7 @@ so credentials (Windows Credential Manager through Git Credential Manager, SSH, 
 - Pull requests are read from GitHub and Azure DevOps with the sign-in saved in git's credential helper. It is requested
   without prompting, kept in memory only, and sent only to the provider it belongs to, over HTTPS.
 - Expanding a repository shows where it lives (see [Supported services](#supported-services)).
-- Preferences › Sign in as picks the account per connection (Azure DevOps organisation or https host). The list starts
+- Preferences › Accounts picks the account per connection (Azure DevOps organisation or https host). The list starts
   with *Git decides*, then accounts already known from git settings, Git Credential Manager and remote URLs, then
   *Other account…* to type one. Only Gitdrasil's own git commands use the choice; git's settings are not changed.
 - Git is detected. Preferences accepts another executable or installation folder; a wrong one is reported, not ignored.

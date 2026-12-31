@@ -484,6 +484,18 @@ public sealed class UiTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
+    /// <summary>Opens the preferences with the button, and goes to a section.</summary>
+    private async Task<Window> Preferences(string section = "")
+    {
+        await Task.Delay(700);
+        Click(Find<Button>(b => b.Content as string == "Preferences").Single());
+        await Until(() => _w.OwnedWindows.Count == 1, "preferences");
+        if (section != "") Part<TabControl>("Sections").SelectedItem = Part<TabControl>("Sections").Items.OfType<TabItem>().Single(t => t.Header as string == section);
+        Dispatcher.UIThread.RunJobs();
+        _w.OwnedWindows.Single().UpdateLayout();
+        return _w.OwnedWindows.Single();
+    }
+
     private void DialogShot(string name)
     {
         if (Environment.GetEnvironmentVariable("GITDRASIL_SHOTS") is not { Length: > 0 } dir) return;
@@ -840,9 +852,7 @@ public sealed class UiTests : IDisposable
         _vm.RefreshCommand.Execute(null); await Idle(); await Task.Delay(200);
         Assert.Equal(["Azure DevOps · org", "Bitbucket"], _vm.Connections.Select(c => c.Title));
 
-        var prefs = Find<Button>(b => b.Content as string == "Preferences").Single();
-        Click(prefs); await Task.Delay(300); Dispatcher.UIThread.RunJobs();
-        var content = (Control)((Avalonia.Controls.Flyout)prefs.Flyout!).Content!;
+        var content = await Preferences("Accounts");
         var lists = content.GetVisualDescendants().OfType<ComboBox>().Where(c => c.Name == "AccountChoice").ToList();
         Assert.Equal(2, lists.Count);
         Assert.Equal(ConnectionViewModel.GitDecides, lists[0].SelectedItem);
@@ -854,7 +864,7 @@ public sealed class UiTests : IDisposable
 
         // another one, typed
         var bitbucket = _vm.Connections[1];
-        lists[1].SelectedItem = ConnectionViewModel.OtherAccount; Dispatcher.UIThread.RunJobs(); _w.UpdateLayout();
+        lists[1].SelectedItem = ConnectionViewModel.OtherAccount; Dispatcher.UIThread.RunJobs(); content.UpdateLayout();
         var box = content.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "AccountBox" && t.DataContext == bitbucket);
         Assert.True(box.IsEffectivelyVisible);
         Assert.False(new SettingsStore(_s.SettingsFile).Load().Accounts.ContainsKey("https://bitbucket.org")); // nothing yet
@@ -866,7 +876,7 @@ public sealed class UiTests : IDisposable
         Assert.Equal(("", false, "team-bot"), (bitbucket.Error, bitbucket.IsTyping, lists[1].SelectedItem));
         Assert.Contains("team-bot", bitbucket.Choices);
         Assert.Equal("team-bot", new SettingsStore(_s.SettingsFile).Load().Accounts["https://bitbucket.org"]);
-        Shot("accounts");
+        DialogShot("prefs-accounts");
 
         // Escape leaves the choice as it was
         lists[1].SelectedItem = ConnectionViewModel.OtherAccount; Dispatcher.UIThread.RunJobs();
@@ -900,17 +910,104 @@ public sealed class UiTests : IDisposable
     [Fact]
     public Task Preferences_show_the_new_options() => Ui(async () =>
     {
-        var prefs = Find<Button>(b => b.Content as string == "Preferences").Single();
-        Click(prefs); await Task.Delay(300); Dispatcher.UIThread.RunJobs();
-        var content = ((Avalonia.Controls.Flyout)prefs.Flyout!).Content as Control;
-        Assert.True(content!.IsEffectivelyVisible);
-        var box = content.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PrTargetsBox");
+        await Preferences("Git");
+        var box = Part<TextBox>("PrTargetsBox");
         box.Text = "release";
         Assert.Equal("develop", _vm.PullRequestTargets); // not while typing
-        box.Focus(); _w.UpdateLayout();
+        box.Focus();
         box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         Assert.Equal("release", _vm.PullRequestTargets);
-        Shot("prefs");
+
+        // Emptying a box with its ✕ applies at once.
+        _vm.GitPath = _s.Work; await Idle(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal(_s.Work, Part<TextBox>("GitPathBox").Text);
+        Press(Part<TextBox>("GitPathBox").GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("clearText")));
+        Assert.Equal("", _vm.GitPath);
+        await Idle();
+        DialogShot("prefs-git");
+
+        // Closing keeps what was typed last, and the window opens again where it was.
+        box.Text = "main"; box.Focus(); Dispatcher.UIThread.RunJobs();
+        _w.OwnedWindows.Single().Close(); Dispatcher.UIThread.RunJobs();
+        Assert.Equal("main", new SettingsStore(_s.SettingsFile).Load().PullRequestTargets);
+        await Preferences();
+        Assert.Equal("Git", (Part<TabControl>("Sections").SelectedItem as TabItem)?.Header);
+
+        // Asking for it again does not open a second one, and the theme follows.
+        await Preferences();
+        Assert.Single(_w.OwnedWindows);
+        _vm.Theme = "Dark"; Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Avalonia.Styling.ThemeVariant.Dark, _w.OwnedWindows.Single().ActualThemeVariant);
+
+        foreach (var section in new[] { "General", "Editor and tools", "Updates" }) { await Preferences(section); DialogShot("prefs-" + section.Split(' ')[0]); }
+
+        // About: the version, and the page on GitHub.
+        Uri? opened = null;
+        _vm.OpenUri = u => { opened = u; return Task.CompletedTask; };
+        await Preferences("About");
+        Assert.StartsWith("Version ", Part<TextBlock>("VersionText").Text);
+        Press(Part<HyperlinkButton>("GitHubLink"));
+        Assert.Equal("https://github.com/" + Updater.Repository, opened?.AbsoluteUri);
+        DialogShot("prefs-about");
+    });
+
+    [Fact]
+    public Task Changing_the_folder_levels_refreshes_the_list() => Ui(async () =>
+    {
+        _s.Clone("deep", sub: Path.Combine("a", "b"));
+        _vm.RefreshCommand.Execute(null); await Idle();
+        Assert.Empty(_vm.All);
+        await Preferences("General");
+        Part<NumericUpDown>("ScanDepthBox").Value = 3;
+        await Until(() => _vm.All.Any(r => r.Name == "deep"), "found one level deeper"); await Idle();
+        Assert.Equal(3, new SettingsStore(_s.SettingsFile).Load().ScanDepth);
+    });
+
+    [Fact]
+    public Task Projects_are_edited_in_the_preferences_without_opening_them() => Ui(async () =>
+    {
+        var (a, b) = (_s.Clone("a", sub: "one"), _s.Clone("b", sub: "two"));
+        _w.Close();
+        new SettingsStore(_s.SettingsFile).Save(new Settings
+        {
+            Theme = "Light", Project = "One",
+            Projects = [new() { Name = "One", Folders = [a] }, new() { Name = "Two", Folders = [b], CommitRule = "{branch}: .+" }],
+        });
+        await Open();
+        var prefs = await Preferences("Projects");
+        string[] Listed() => [.. _vm.ProjectItems.Select(p => $"{p.Name}|{p.Detail}|{p.IsOpen}")];
+        Assert.Equal(["One|1 folder|True", "Two|1 folder · messages start with {branch}: .+|False"], Listed());
+        DialogShot("prefs-projects");
+        Button Edit(int i) => Part<ItemsControl>("ProjectList").GetVisualDescendants().OfType<Button>().ElementAt(i);
+        void ClickEdit(int i)
+        {
+            prefs.UpdateLayout();
+            var at = Edit(i).TranslatePoint(new Point(10, 10), prefs)!.Value;
+            prefs.MouseMove(at); prefs.MouseDown(at, MouseButton.Left); prefs.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        T InDialog<T>(string name) where T : Control => prefs.OwnedWindows.Single().GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+        // The dialog belongs to the preferences, and the main window waits as well.
+        await Until(() => prefs.IsActive, "preferences in front");
+        ClickEdit(1);
+        await Until(() => prefs.OwnedWindows.Count == 1, "dialog");
+        Assert.False(_w.IsEnabled);
+        InDialog<TextBox>("ProjectNameBox").Text = "Second"; Dispatcher.UIThread.RunJobs();
+        Press(InDialog<Button>("SaveProjectButton")); await Idle();
+        Assert.True(_w.IsEnabled);
+        Assert.Equal("One", _vm.OpenName); // still open
+        Assert.Equal(["One|1 folder|True", "Second|1 folder · messages start with {branch}: .+|False"], Listed());
+        Assert.Equal(["One", "Second"], new SettingsStore(_s.SettingsFile).Load().Projects.Select(p => p.Name).Order());
+
+        // The open one shows its changes at once.
+        prefs.UpdateLayout(); prefs.Activate(); await Until(() => prefs.IsActive, "in front again");
+        ClickEdit(0);
+        await Until(() => prefs.OwnedWindows.Count == 1, "dialog");
+        InDialog<TextBox>("ProjectNameBox").Text = "First"; Dispatcher.UIThread.RunJobs();
+        Press(InDialog<Button>("SaveProjectButton")); await Idle();
+        Assert.Equal(("First", "First"), (_vm.OpenName, new SettingsStore(_s.SettingsFile).Load().Project));
+        Assert.Equal(["a"], _vm.All.Select(r => r.Name));
     });
 
     /// <summary>Optional read-only look at a real folder: GITDRASIL_LOOK=path. Only lists statuses and branches.</summary>

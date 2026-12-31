@@ -11,6 +11,13 @@ public sealed record ProjectQuestion(string Title, Project Project, bool CanDele
 /// <summary>The project as edited, or null to delete it.</summary>
 public sealed record ProjectAnswer(Project? Project);
 
+/// <summary>A project in the list of the preferences.</summary>
+public sealed record ProjectItem(Project Project, bool IsOpen)
+{
+    public string Name => Project.Name;
+    public string Detail => $"{Project.Folders.Count} folder{(Project.Folders.Count == 1 ? "" : "s")}" + (Project.CommitRule == "" ? "" : $" · messages start with {Project.CommitRule}");
+}
+
 /// <summary>What is open: a saved project, or just a folder, which works as a project that is not saved.</summary>
 public partial class MainViewModel
 {
@@ -21,10 +28,19 @@ public partial class MainViewModel
 
     /// <summary>The open project, or null when it is just a folder.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OpenName), nameof(OpenDetail), nameof(OpenTip))]
+    [NotifyPropertyChangedFor(nameof(OpenName), nameof(OpenDetail), nameof(OpenTip), nameof(ProjectItems))]
     private Project? _project;
 
     public IEnumerable<Project> Projects => Settings.Projects.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<ProjectItem> ProjectItems => [.. Projects.Select(p => new ProjectItem(p, p == Project))];
+    public bool HasProjects => Settings.Projects.Count > 0;
+
+    private void ProjectsChanged()
+    {
+        OnPropertyChanged(nameof(ProjectItems));
+        OnPropertyChanged(nameof(HasProjects));
+    }
 
     /// <summary>The folders whose repositories are listed.</summary>
     public IReadOnlyList<string> OpenFolders => Project?.Folders ?? (Folder.Trim() == "" ? [] : [Folder.Trim()]);
@@ -91,16 +107,32 @@ public partial class MainViewModel
     [RelayCommand(CanExecute = nameof(IsIdle))]
     private Task EditProjectAsync() => Project is { } p ? EditAsync("Edit project", p, p) : Task.CompletedTask;
 
+    /// <summary>Edits any project, without opening it.</summary>
+    [RelayCommand(CanExecute = nameof(IsIdle))]
+    private Task EditListedProjectAsync(Project p) => EditAsync("Edit project", p, p);
+
+    private bool _editing; // the preferences and the main window can both ask
+
     private async Task EditAsync(string title, Project? existing, Project start)
+    {
+        if (_editing) return;
+        _editing = true;
+        try { await EditOneAsync(title, existing, start); } finally { _editing = false; }
+    }
+
+    private async Task EditOneAsync(string title, Project? existing, Project start)
     {
         var answer = await AskProject(new(title, start, existing != null, Settings.ScanDepth, name =>
             name == "" ? "Enter a name"
             : Settings.Projects.Any(p => p != existing && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ? $"There is already a project named {name}"
             : null));
-        if (answer == null || IsBusy) return;
+        if (answer == null) return;
+        while (IsBusy) await Task.Delay(50); // a refresh that began meanwhile
         if (existing != null) Settings.Projects.Remove(existing);
         if (answer.Project is { } edited) Settings.Projects.Add(edited);
         Save();
+        ProjectsChanged();
+        if (existing != null && existing != Project) return; // another one stays open
         await SwitchToAsync(answer.Project ?? Projects.FirstOrDefault());
     }
 
@@ -109,6 +141,7 @@ public partial class MainViewModel
     {
         if (p.LeftOut.RemoveAll(l => Project.PathComparer.Equals(l, repo)) == 0) p.Folders.Add(repo);
         Save();
+        ProjectsChanged();
         OnPropertyChanged(nameof(OpenDetail));
         OnPropertyChanged(nameof(OpenTip));
     }
